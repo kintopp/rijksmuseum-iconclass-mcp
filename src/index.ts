@@ -208,7 +208,16 @@ const REJECTED_BODY: Record<number, { code: number; message: string }> = {
   415: { code: -32000, message: "Unsupported Media Type: compressed or non-UTF-8 request bodies are not accepted" },
 };
 
+// Glama's connector claim token, served at /.well-known/glama.json as the domain
+// ownership proof (a *.up.railway.app host cannot carry a DNS TXT record).
+const GLAMA_CLAIM = process.env.GLAMA_CLAIM?.trim() || undefined;
+
 async function runHttp(): Promise<void> {
+  // The token is public by design, but anything else in it would be served verbatim.
+  if (GLAMA_CLAIM !== undefined && !/^[A-Za-z0-9_-]{1,200}$/.test(GLAMA_CLAIM)) {
+    logError('FATAL: GLAMA_CLAIM is not a Glama claim token (letters, digits, "_" and "-" only). Exiting.');
+    process.exit(1);
+  }
   await initDatabase();
   if (!iconclassDb?.available) {
     logError("FATAL: Iconclass DB is not available — cannot register tools. Exiting.");
@@ -321,6 +330,12 @@ async function runHttp(): Promise<void> {
       countsDb: iconclassDb?.countsDbVersion ?? null,
     });
   });
+
+  if (GLAMA_CLAIM) {
+    app.get("/.well-known/glama.json", (_req: express.Request, res: express.Response) => {
+      res.json({ $schema: "https://glama.ai/mcp/schemas/connector.json", claim: GLAMA_CLAIM });
+    });
+  }
 
   // ── Memory observability (issue #272) ──────────────────────────
   //

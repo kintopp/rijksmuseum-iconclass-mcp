@@ -162,6 +162,7 @@ The server's download logic auto-detects chunked assets (`.part-aa`, `.part-ab`,
 | `MCP_SKIP_STARTUP_WARM` | — | `1` skips the stdio startup warm-up and the eager embedding-model load (the model then loads on the first semantic query). Set by the CLI |
 | `ICMCP_HTTP` | — | CLI only: server URL, as `--http` |
 | `USAGE_STATS_PATH` | `data/usage-stats.json` | Per-tool call/error/latency counters (flushed hourly + on shutdown). The default lives inside the image and is clobbered on every redeploy — set this to a path on the Railway volume to persist across restarts. |
+| `GLAMA_CLAIM` | — | Glama connector claim token, served at `/.well-known/glama.json` as the domain ownership proof. Glama re-checks daily, so keep it set on Railway. A value other than letters, digits, `_` and `-` stops the server at startup |
 
 ## HTTP endpoints
 
@@ -173,6 +174,7 @@ In HTTP mode (`PORT` set or `--http`):
 | `GET` | `/health` | Liveness + DB/model readiness |
 | `GET` | `/debug/memory` | Process + DB memory snapshot (issue #272) |
 | `GET` | `/debug/stats` | Per-tool call/error/latency counters since `since`, backed by `USAGE_STATS_PATH` (flushed hourly + on shutdown) |
+| `GET` | `/.well-known/glama.json` | Glama connector claim; 404 unless `GLAMA_CLAIM` is set |
 
 `/debug/memory` and `/debug/stats` are unauthenticated by convention — operational signals only (no inputs, no PII), matching `/health`.
 

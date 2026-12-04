@@ -15,6 +15,10 @@
  * stderr, which Railway tags level=error; a client hanging up mid-body logged at
  * error; a request the SDK refuses logged nowhere, or at error.
  *
+ * Glama claim: /.well-known/glama.json answers without GLAMA_CLAIM, or serves
+ * anything but the claim document with it, or answers a POST; a malformed token
+ * starts the server.
+ *
  * Run:  node scripts/tests/test-http-concurrency.mjs
  * Requires: npm run build (runs on the fixture DB)
  */
@@ -337,5 +341,56 @@ try {
 } finally {
   await frameServer.stop();
 }
+
+// ── Glama connector claim ───────────────────────────────────────
+
+const GLAMA_PATH = "/.well-known/glama.json";
+const claimServer = await bootHttpServer({
+  port: String(Number(PORT) + 3),
+  env: { ...fixtureEnv("http-glama"), GLAMA_CLAIM: " glama_claim_abc-123 " },
+});
+try {
+  const base = claimServer.url.replace(/\/mcp$/, "");
+  await atest("GLAMA_CLAIM set: /.well-known/glama.json serves the claim document", async () => {
+    const r = await fetch(`${base}${GLAMA_PATH}`);
+    assertEq(r.status, 200, "status 200");
+    assert(/^application\/json/.test(r.headers.get("content-type") ?? ""), "served as JSON");
+    assertEq(
+      JSON.stringify(await r.json()),
+      JSON.stringify({ $schema: "https://glama.ai/mcp/schemas/connector.json", claim: "glama_claim_abc-123" }),
+      "body is the trimmed claim document"
+    );
+    assertEq((await fetch(`${base}${GLAMA_PATH}`, { method: "POST" })).status, 404, "POST is 404");
+  });
+} finally {
+  await claimServer.stop();
+}
+
+const noClaimServer = await bootHttpServer({ port: String(Number(PORT) + 4), env: fixtureEnv("http-noglama"), echoStderr: false });
+try {
+  await atest("GLAMA_CLAIM unset: /.well-known/glama.json is 404", async () => {
+    const r = await fetch(noClaimServer.url.replace(/\/mcp$/, GLAMA_PATH));
+    assertEq(r.status, 404, "status 404");
+  });
+} finally {
+  await noClaimServer.stop();
+}
+
+await atest("a malformed GLAMA_CLAIM stops the server at startup", async () => {
+  let err = null;
+  try {
+    const s = await bootHttpServer({
+      port: String(Number(PORT) + 5),
+      env: { ...fixtureEnv("http-badglama"), GLAMA_CLAIM: 'glama_claim_x"}' },
+      echoStderr: false,
+    });
+    await s.stop();
+  } catch (e) {
+    err = e;
+  }
+  if (assert(err !== null, "boot fails")) {
+    assert(/GLAMA_CLAIM is not a Glama claim token/.test(String(err?.message)), `names the bad token (got: ${String(err?.message).slice(0, 200)})`);
+  }
+});
 
 report();

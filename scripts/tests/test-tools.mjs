@@ -876,6 +876,29 @@ try {
   await http.stop();
 }
 
+// MCP_SKIP_STARTUP_WARM=1 in HTTP mode (set on Railway): a wake that only
+// handshakes and runs keyword calls must never load the model, and the first
+// semantic query must load it on demand. Failure modes: the background warm
+// still loads it after listen (the wait below outlasts a ~3 s load), or the
+// semantic call errors because nothing ever starts the load.
+const MODEL_LOADED = "Embedding model loaded";
+const lazy = await bootHttpServer({ port: process.env.TEST_PORT_LAZY ?? "31340", env: { MCP_SKIP_STARTUP_WARM: "1" }, echoStderr: false });
+try {
+  const lazyClient = new Client({ name: "test-tools-http-lazy", version: "0.1" });
+  await lazyClient.connect(new StreamableHTTPClientTransport(new URL(lazy.url)));
+  const kw = await lazyClient.callTool({ name: "search", arguments: { query: "ship", maxResults: 1 } });
+  assert(!kw.isError, `lazy HTTP: keyword search works (got: ${txt(kw).slice(0, 80)})`);
+  await new Promise((r) => setTimeout(r, 8000));
+  assert(!lazy.stderr().includes(MODEL_LOADED), "lazy HTTP: no model load after handshake + keyword call");
+  const sem = await lazyClient.callTool({ name: "search", arguments: { semanticQuery: "ships on a stormy sea", maxResults: 3 } });
+  if (assert(!sem.isError, `lazy HTTP: semantic search loads the model on demand (got: ${txt(sem).slice(0, 80)})`))
+    assertEq(sc(sem).results.length, 3, "lazy HTTP: semantic search fills the page");
+  assert(lazy.stderr().includes(MODEL_LOADED), "lazy HTTP: the semantic call loaded the model");
+  await lazyClient.close();
+} finally {
+  await lazy.stop();
+}
+
 // ══════════════════════════════════════════════════════════════════
 //  19. Semantic search through the CLI
 // ══════════════════════════════════════════════════════════════════

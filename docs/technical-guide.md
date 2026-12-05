@@ -159,7 +159,7 @@ The server's download logic auto-detects chunked assets (`.part-aa`, `.part-ab`,
 | `HF_HOME` | — | HuggingFace cache directory |
 | `ALLOWED_ORIGINS` | `*` | CORS origins for HTTP mode |
 | `STRUCTURED_CONTENT` | `true` | Set `false` to disable `outputSchema` |
-| `MCP_SKIP_STARTUP_WARM` | — | `1` skips the stdio startup warm-up and the eager embedding-model load (the model then loads on the first semantic query). Set by the CLI |
+| `MCP_SKIP_STARTUP_WARM` | — | `1` skips the startup warm-up and the eager embedding-model load in both transports (the model then loads on the first semantic query, adding a few seconds to it). Set by the CLI and on Railway |
 | `ICMCP_HTTP` | — | CLI only: server URL, as `--http` |
 | `USAGE_STATS_PATH` | `data/usage-stats.json` | Per-tool call/error/latency counters (flushed hourly + on shutdown). The default lives inside the image and is clobbered on every redeploy — set this to a path on the Railway volume to persist across restarts. |
 | `GLAMA_CLAIM` | — | Glama connector claim token, served at `/.well-known/glama.json` as the domain ownership proof. Glama re-checks daily, so keep it set on Railway. A value other than letters, digits, `_` and `-` stops the server at startup |

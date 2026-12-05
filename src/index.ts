@@ -61,8 +61,10 @@ function getHttpPort(): number {
   return parseInt(process.env.PORT ?? "3000", 10);
 }
 
-// Set by the CLI (scripts/cli.mjs): a one-shot keyword lookup shouldn't wait
-// for the embedding model or the page warm-up. A semantic query loads the model.
+// Skips the page warm-up and the eager embedding-model load in both transports;
+// the first semantic query loads the model. Set by the CLI (a one-shot keyword
+// lookup shouldn't wait) and on Railway, where most scale-to-zero wakes are
+// handshakes that never need the model.
 const SKIP_STARTUP_WARM = process.env.MCP_SKIP_STARTUP_WARM === "1";
 
 // ─── Database spec ──────────────────────────────────────────────────
@@ -111,8 +113,7 @@ async function initDatabase(): Promise<void> {
     // this same load lazily (so the first semantic query after a wake waits,
     // within the /mcp 30s net), and runStdio() awaits whenReady() to keep
     // stdio startup eager. warmCorePages() likewise moves off the boot path.
-    // Under SKIP_STARTUP_WARM (stdio only: HTTP's warmInBackground still loads
-    // it right after listen) the first semantic query starts the load instead.
+    // Under SKIP_STARTUP_WARM the first semantic query starts the load instead.
     if (!SKIP_STARTUP_WARM) embeddingModel.init();
   }
 
@@ -393,7 +394,7 @@ async function runHttp(): Promise<void> {
   // waiting on the e5-base model load + mmap warm. The model load was already
   // kicked off (non-blocking) in initDatabase(); this pages in the DB and logs
   // a post-warm memory snapshot.
-  void warmInBackground();
+  if (!SKIP_STARTUP_WARM) void warmInBackground();
 }
 
 // ─── Graceful shutdown ──────────────────────────────────────────────

@@ -209,6 +209,27 @@ const REJECTED_BODY: Record<number, { code: number; message: string }> = {
   415: { code: -32000, message: "Unsupported Media Type: compressed or non-UTF-8 request bodies are not accepted" },
 };
 
+// Static on purpose: nothing from the request may reach the page.
+const LANDING_PAGE_HTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rijksmuseum Iconclass MCP</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1.25rem; line-height: 1.55; color: #222; }
+  a { color: #1a5fb4; }
+</style>
+</head>
+<body>
+<h2>Rijksmuseum Iconclass MCP</h2>
+<p>The <a href="https://github.com/kintopp/rijksmuseum-iconclass-mcp">rijksmuseum-iconclass-mcp server</a> lets you search and explore <a href="https://iconclass.org">Iconclass</a>, the classification system for the subjects of works of art, with the help of an AI assistant. It works with the <a href="https://github.com/iconclass/data">open-access Iconclass data</a> and was designed as a companion to the <a href="https://github.com/kintopp/rijksmuseum-mcp-plus">Rijksmuseum MCP+ server</a>.</p>
+<p>Important: This web address is not meant to be opened in a web browser. Please follow <a href="https://github.com/kintopp/rijksmuseum-iconclass-mcp#installation">our instructions</a> to set up the rijksmuseum-iconclass-mcp server correctly.</p>
+<p>If you still have difficulties using the rijksmuseum-iconclass-mcp server, please don't hesitate to <a href="mailto:rise@unibas.ch">contact</a> the <a href="https://rise.unibas.ch/en/">Research and Infrastructure Support</a> (RISE) group at the University of Basel for assistance.</p>
+</body>
+</html>
+`;
+
 // Glama's connector claim token, served at /.well-known/glama.json as the domain
 // ownership proof (a *.up.railway.app host cannot carry a DNS TXT record).
 const GLAMA_CLAIM = process.env.GLAMA_CLAIM?.trim() || undefined;
@@ -312,7 +333,17 @@ async function runHttp(): Promise<void> {
     }
   });
 
-  app.all("/mcp", (_req: express.Request, res: express.Response) => {
+  // A browser navigation gets a static page; MCP clients never accept text/html.
+  // Vary: one URL answers HTML or 405 by Accept, so no cache may hand one to the other.
+  app.all("/mcp", (req: express.Request, res: express.Response) => {
+    res.vary("Accept");
+    if (req.method === "GET" && /\btext\/html\b/i.test(req.headers.accept ?? "")) {
+      res
+        .set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+        .type("html")
+        .send(LANDING_PAGE_HTML);
+      return;
+    }
     res.setHeader("Allow", "POST");
     res.status(405).json({ error: "Method not allowed — this server is stateless (POST only)" });
   });

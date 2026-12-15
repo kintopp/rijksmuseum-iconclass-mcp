@@ -15,6 +15,11 @@
  * stderr, which Railway tags level=error; a client hanging up mid-body logged at
  * error; a request the SDK refuses logged nowhere, or at error.
  *
+ * Browser landing page: a browser GET /mcp gets the 405, or a non-GET method
+ * accepting text/html gets the page; the page loses its CSP; one URL answers
+ * HTML or 405 by Accept without Vary naming Accept (Accept-Encoding alone
+ * doesn't count), so a cache could hand one to the other.
+ *
  * Glama claim: /.well-known/glama.json answers without GLAMA_CLAIM, or serves
  * anything but the claim document with it, or answers a POST; a malformed token
  * starts the server.
@@ -125,6 +130,9 @@ try {
 // ── Framing and limits ──────────────────────────────────────────
 
 /** Raw node:http, because fetch hides the wire: it decodes gzip and has no way to send a chosen Content-Length. */
+/** Vary's field names, lower-cased: a regex on the raw header would let Accept-Encoding pass for Accept. */
+const varyNames = (r) => String(r.headers.vary ?? "").split(",").map((v) => v.trim().toLowerCase());
+
 function raw(url, { method = "POST", headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request(url, { method, headers }, (res) => {
@@ -337,6 +345,22 @@ try {
     const r = await raw(url, { method: "GET", headers: { accept: "text/event-stream" } });
     assertEq(r.status, 405, "GET returns 405");
     assertEq(r.headers.allow, "POST", "Allow names POST");
+    assert(varyNames(r).includes("accept"), `the 405 varies on Accept (got: ${r.headers.vary})`);
+  });
+
+  await atest("a browser GET /mcp gets the static landing page", async () => {
+    const r = await raw(url, { method: "GET", headers: { accept: "text/html,application/xhtml+xml" } });
+    assertEq(r.status, 200, "a browser GET returns 200");
+    assert(r.text.includes("<title>Rijksmuseum Iconclass MCP</title>"), "the body is the landing page");
+    assert(r.text.includes("https://github.com/kintopp/rijksmuseum-iconclass-mcp#installation"), "it links the installation instructions");
+    assert(/default-src 'none'/.test(r.headers["content-security-policy"] ?? ""), "the landing page carries a CSP");
+    assert(varyNames(r).includes("accept"), `the landing page varies on Accept (got: ${r.headers.vary})`);
+  });
+
+  await atest("only a GET gets the landing page", async () => {
+    const r = await raw(url, { method: "DELETE", headers: { accept: "text/html" } });
+    assertEq(r.status, 405, "a DELETE accepting text/html is still 405");
+    assert(!r.text.includes("<title>"), "it carries no landing page");
   });
 } finally {
   await frameServer.stop();

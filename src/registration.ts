@@ -4,6 +4,7 @@ import { IconclassDb } from "./api/IconclassDb.js";
 import { EmbeddingModel } from "./api/EmbeddingModel.js";
 import { UsageStats } from "./utils/UsageStats.js";
 import { log } from "./utils/log.js";
+import { envelopeClientFields } from "./utils/clientFields.js";
 
 // ─── Structured per-call logging ────────────────────────────────────
 //
@@ -41,6 +42,8 @@ function createLogger(stats?: UsageStats) {
     return async (...args: A): Promise<R> => {
       const rawInput = args[0] && typeof args[0] === "object" ? args[0] as Record<string, unknown> : undefined;
       const input = rawInput ? truncateInput(rawInput) : undefined;
+      // args[1] is the request context, whose envelope names a 2026-07-28 client.
+      const client = envelopeClientFields(args[1]);
       const start = performance.now();
       let ok = true;
       // Kept whole, not stringified, so the stack can be logged too.
@@ -55,7 +58,7 @@ function createLogger(stats?: UsageStats) {
         throw err;
       } finally {
         const ms = Math.round(performance.now() - start);
-        const fields = { tool: toolName, ms, ok, ...(input && { input }) };
+        const fields = { tool: toolName, ms, ok, ...client, ...(input && { input }) };
         // Only a thrown exception is an operator problem. An isError result is a
         // rejected input (bad params, notation not found) — normal for an LLM
         // exploring the taxonomy, and logging it at error would refill

@@ -17,6 +17,12 @@
  * era for the whole connection (section 8). A legacy `initialize` pins
  * 2025-11-25; a modern-enveloped request pins 2026-07-28.
  *
+ * Client logging (HTTP): a modern tool call names its client from the envelope
+ * on its own log line; a legacy client is named once, on an `initialize` line.
+ * Failure modes: fields missing, the envelope's capability values leaking into
+ * the log, a modern request also emitting an `initialize` line, or a legacy
+ * initialize logged twice or not at all.
+ *
  * Run:  node scripts/tests/test-modern-wire.mjs
  * Requires: npm run build (runs on the fixture DB, so semantic search is off; the
  * embedding path over HTTP is covered in test-tools.mjs)
@@ -90,6 +96,20 @@ const initialize = (version, headers = {}) =>
     jsonrpc: "2.0", id: 1, method: "initialize",
     params: { protocolVersion: version, capabilities: {}, clientInfo: { name: "t", version: "0" } },
   });
+
+/** The server's JSON log lines so far. */
+const logLines = () =>
+  server.stderr().split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+
+/** Log lines matching `pred`, polled: a line may land just after the response. */
+async function waitForLines(pred, ms = 2_000) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const found = logLines().filter(pred);
+    if (found.length || Date.now() > deadline) return found;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
 
 // ── Tests ───────────────────────────────────────────────────────
 
@@ -289,7 +309,56 @@ try {
     assert(next.includes("notifications/subscriptions/acknowledged"), "the next listen stream is acknowledged");
   });
 
+  section("6b. Client logging");
+
+  await atest("a modern tool call logs its client from the envelope", async () => {
+    const CAP_VALUE = "cap-value-must-not-be-logged";
+    const meta = {
+      ...envelope(),
+      "io.modelcontextprotocol/clientInfo": { name: "log-test-modern", version: "1.2.3" },
+      "io.modelcontextprotocol/clientCapabilities": {
+        sampling: { marker: CAP_VALUE },
+        extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [CAP_VALUE] } },
+      },
+    };
+    const r = await post(
+      { "mcp-protocol-version": MODERN, "mcp-method": "tools/call", "mcp-name": "resolve" },
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "resolve", arguments: { notation: ["73D6"] }, _meta: meta } }
+    );
+    assert(!r.body?.result?.isError, "the call succeeds");
+    const [line] = await waitForLines((l) => l.tool === "resolve" && l.client === "log-test-modern");
+    if (assert(line !== undefined, "the tool-call line names the client")) {
+      assertEq(line.client_version, "1.2.3", "it carries the client version");
+      assertEq(line.protocol, MODERN, "it carries the protocol revision");
+      assertEq(JSON.stringify(line.capabilities), JSON.stringify(["sampling", "extensions"]), "it lists capability names");
+      assertEq(JSON.stringify(line.extensions), JSON.stringify(["io.modelcontextprotocol/ui"]), "it lists extension names");
+    }
+    assert(!server.stderr().includes(CAP_VALUE), "capability values never reach the log");
+  });
+
+  await atest("modern requests log no initialize line", async () => {
+    assertEq(logLines().filter((l) => l.message === "initialize").length, 0, "no initialize line so far");
+  });
+
   section("7. Legacy wire regression (the claude.ai path today)");
+
+  await atest("a legacy initialize logs one line naming its client", async () => {
+    const r = await post({}, {
+      jsonrpc: "2.0", id: 1, method: "initialize",
+      params: { protocolVersion: LEGACY, capabilities: { roots: { listChanged: true } }, clientInfo: { name: "log-test-legacy", version: "4.5" } },
+    });
+    assertEq(r.body?.result?.protocolVersion, LEGACY, "the handshake succeeds");
+    const lines = await waitForLines((l) => l.message === "initialize" && l.client === "log-test-legacy");
+    await new Promise((res) => setTimeout(res, 200));
+    const all = logLines().filter((l) => l.message === "initialize" && l.client === "log-test-legacy");
+    assertEq(all.length, 1, "exactly one initialize line");
+    if (assert(lines.length > 0, "the initialize line was logged")) {
+      assertEq(lines[0].level, "info", "at info");
+      assertEq(lines[0].client_version, "4.5", "it carries the client version");
+      assertEq(lines[0].protocol, LEGACY, "it carries the negotiated revision");
+      assertEq(JSON.stringify(lines[0].capabilities), JSON.stringify(["roots"]), "it lists capability names");
+    }
+  });
 
   await atest("the legacy handshake still negotiates 2025-11-25", async () => {
     const r = await initialize(LEGACY);

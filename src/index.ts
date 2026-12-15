@@ -15,6 +15,7 @@ import { IconclassDb } from "./api/IconclassDb.js";
 import { EmbeddingModel } from "./api/EmbeddingModel.js";
 import { ensureDb, type DbSpec } from "./utils/db.js";
 import { logInfo, logWarn, logError } from "./utils/log.js";
+import { clientFields, ENVELOPE_REVISION } from "./utils/clientFields.js";
 import {
   cachedFor,
   captureMemorySnapshot,
@@ -140,6 +141,20 @@ async function warmInBackground(): Promise<void> {
     // Warm failure only costs latency on the first real query — the server serves.
     logWarn("Background warmup failed", err);
   }
+}
+
+// Stateless 2025 clients name themselves only in `initialize`, a request of its own
+// whose server closes holding that identity; the tool calls that follow carry none.
+// 2026-07-28 clients are named on each tool-call line instead (createLogger).
+function logInitialize(mcp: McpServer): McpServer {
+  const { server } = mcp;
+  server.onclose = () => {
+    const protocol = server.getNegotiatedProtocolVersion();
+    const info = server.getClientVersion();
+    if (!info || !protocol || protocol >= ENVELOPE_REVISION) return;
+    logInfo("initialize", clientFields(info, protocol, server.getClientCapabilities()));
+  };
+  return mcp;
 }
 
 // ─── Create a configured McpServer ──────────────────────────────────
@@ -283,7 +298,7 @@ async function runHttp(): Promise<void> {
   // request internally. 2026-era requests are served statelessly; 2025-era
   // clients fall back to the same `sessionIdGenerator: undefined` idiom this
   // replaces, so existing connectors keep working unchanged.
-  const mcpHandler = createMcpHandler(() => createServer(), {
+  const mcpHandler = createMcpHandler(() => logInitialize(createServer()), {
     // Fires for rejected client requests as well as serving failures.
     onerror: (err) => logWarn("MCP handler error", err),
   });

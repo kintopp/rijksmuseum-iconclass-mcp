@@ -15,10 +15,12 @@
  * stderr, which Railway tags level=error; a client hanging up mid-body logged at
  * error; a request the SDK refuses logged nowhere, or at error.
  *
- * Browser landing page: a browser GET /mcp gets the 405, or a non-GET method
- * accepting text/html gets the page; the page loses its CSP; one URL answers
- * HTML or 405 by Accept without Vary naming Accept (Accept-Encoding alone
- * doesn't count), so a cache could hand one to the other.
+ * Browser landing page and headers: a browser GET /mcp gets the 405, or a
+ * non-GET method accepting text/html gets the page; the page loses its CSP;
+ * one URL answers HTML or 405 by Accept without Vary naming Accept
+ * (Accept-Encoding alone doesn't count), so a cache could hand one to the
+ * other; nosniff or HSTS missing, HSTS widened to includeSubDomains (other
+ * apps share up.railway.app), or X-Powered-By advertising Express.
  *
  * Glama claim: /.well-known/glama.json answers without GLAMA_CLAIM, or serves
  * anything but the claim document with it, or answers a POST; a malformed token
@@ -362,6 +364,15 @@ try {
     assertEq(r.status, 405, "a DELETE accepting text/html is still 405");
     assert(!r.text.includes("<title>"), "it carries no landing page");
   });
+
+  for (const path of ["/mcp", "/health"]) {
+    await atest(`GET ${path} sends nosniff and HSTS, no X-Powered-By`, async () => {
+      const r = await raw(url.replace("/mcp", path), { method: "GET", headers: { accept: "application/json" } });
+      assertEq(r.headers["x-content-type-options"], "nosniff", "nosniff is sent");
+      assertEq(r.headers["strict-transport-security"], "max-age=31536000", "HSTS is sent without includeSubDomains");
+      assertEq(r.headers["x-powered-by"], undefined, "Express is not advertised");
+    });
+  }
 } finally {
   await frameServer.stop();
 }

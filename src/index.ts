@@ -263,6 +263,13 @@ async function runHttp(): Promise<void> {
   const port = getHttpPort();
   const app = express();
   app.set("trust proxy", 1);
+  app.disable("x-powered-by");
+  app.use((_req: express.Request, res: express.Response, next: express.NextFunction) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    // No includeSubDomains: other people's apps share Railway's up.railway.app.
+    res.setHeader("Strict-Transport-Security", "max-age=31536000");
+    next();
+  });
 
   const allowedOrigins = process.env.ALLOWED_ORIGINS;
   app.use(

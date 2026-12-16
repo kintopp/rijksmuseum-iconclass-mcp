@@ -30,13 +30,24 @@ from pathlib import Path
 
 # Six Iconclass tools, ordered by expected frequency.
 TOOL_ORDER = [
-    "search",
-    "browse",
-    "resolve",
-    "search_prefix",
-    "expand_keys",
-    "find_artworks",
+    "iconclass_search",
+    "iconclass_browse_hierarchy",
+    "iconclass_lookup_notations",
+    "iconclass_list_subtree",
+    "iconclass_list_key_variants",
+    "iconclass_count_artworks",
 ]
+
+# Names the tools had before the iconclass_ prefix, so older log lines count
+# under the current name.
+LEGACY_TOOL_NAMES = {
+    "search": "iconclass_search",
+    "browse": "iconclass_browse_hierarchy",
+    "resolve": "iconclass_lookup_notations",
+    "expand_keys": "iconclass_list_key_variants",
+    "search_prefix": "iconclass_list_subtree",
+    "find_artworks": "iconclass_count_artworks",
+}
 
 # Iconclass traffic is much sparser than Rijks (single subject-classification
 # server, fewer concurrent users). A 60-min gap groups conversation-level
@@ -102,10 +113,11 @@ def extract_tool_calls(logs):
                 inp = json.loads(inp)
             except json.JSONDecodeError:
                 inp = {}
-        # Strip client-side server prefix (e.g. "Iconclass:search" → "search")
+        # Strip client-side server prefix (e.g. "Iconclass:iconclass_search" → "iconclass_search")
         tool_name = log["tool"]
         if ":" in tool_name:
             tool_name = tool_name.rsplit(":", 1)[-1]
+        tool_name = LEGACY_TOOL_NAMES.get(tool_name, tool_name)
         calls.append({
             "ts": ts,
             "tool": tool_name,
@@ -195,14 +207,14 @@ def identify_sessions(calls):
 def _classify(calls, tools, duration):
     """Auto-classify session type for the Iconclass server."""
     sem = sum(1 for c in calls
-              if c["tool"] == "search" and "semanticQuery" in c["input"])
+              if c["tool"] == "iconclass_search" and "semanticQuery" in c["input"])
     if sem > 3:
         return "concept-search"
-    if tools.get("browse", 0) + tools.get("expand_keys", 0) > 5:
+    if tools.get("iconclass_browse_hierarchy", 0) + tools.get("iconclass_list_key_variants", 0) > 5:
         return "hierarchy-exploration"
-    if tools.get("find_artworks", 0) > 3:
+    if tools.get("iconclass_count_artworks", 0) > 3:
         return "collection-discovery"
-    if tools.get("resolve", 0) > 5 and len(tools) <= 2:
+    if tools.get("iconclass_lookup_notations", 0) > 5 and len(tools) <= 2:
         return "batch-resolution"
     if len(calls) <= 3 and duration < timedelta(minutes=2):
         return "quick-lookup"
@@ -221,20 +233,20 @@ def _extract_topics(calls):
     for c in calls:
         inp = c["input"]
         tool = c["tool"]
-        if tool == "search":
+        if tool == "iconclass_search":
             if "query" in inp:
                 _add(f'query: "{inp["query"]}"')
             if "semanticQuery" in inp:
                 _add(f'semantic: "{inp["semanticQuery"]}"')
             if "parentNotation" in inp:
                 _add(f'under: {inp["parentNotation"]}')
-        if tool == "browse" and "notation" in inp:
+        if tool == "iconclass_browse_hierarchy" and "notation" in inp:
             _add(f'browse: {inp["notation"]}')
-        if tool == "search_prefix" and "notation" in inp:
+        if tool == "iconclass_list_subtree" and "notation" in inp:
             _add(f'prefix: {inp["notation"]}')
-        if tool == "expand_keys" and "notation" in inp:
+        if tool == "iconclass_list_key_variants" and "notation" in inp:
             _add(f'keys: {inp["notation"]}')
-        if tool == "find_artworks":
+        if tool == "iconclass_count_artworks":
             n = inp.get("notation")
             if isinstance(n, list):
                 _add(f'artworks: [{", ".join(n[:3])}{"..." if len(n) > 3 else ""}]')
@@ -255,7 +267,7 @@ def fmt_dur(td):
 def summarize_input(c):
     """Concise human-readable summary of a tool call's input."""
     inp, tool = c["input"], c["tool"]
-    if tool == "search":
+    if tool == "iconclass_search":
         parts = []
         for key in SEARCH_KEYS:
             if key in inp:
@@ -266,7 +278,7 @@ def summarize_input(c):
         if inp.get("maxResults", 25) != 25:
             parts.append(f'max:{inp["maxResults"]}')
         return ", ".join(parts) or json.dumps(inp)[:100]
-    if tool == "browse":
+    if tool == "iconclass_browse_hierarchy":
         n = inp.get("notation", "?")
         extras = []
         if inp.get("depth", 1) != 1:
@@ -274,17 +286,17 @@ def summarize_input(c):
         if inp.get("includeKeys"):
             extras.append("keys")
         return f"{n} ({', '.join(extras)})" if extras else n
-    if tool == "resolve":
+    if tool == "iconclass_lookup_notations":
         n = inp.get("notation")
         if isinstance(n, list):
             return f'[{", ".join(n[:3])}{"..." if len(n) > 3 else ""}] (n={len(n)})'
         return str(n) if n else "?"
-    if tool in ("expand_keys", "search_prefix"):
+    if tool in ("iconclass_list_key_variants", "iconclass_list_subtree"):
         n = inp.get("notation", "?")
         if inp.get("offset"):
             return f'{n} offset:{inp["offset"]}'
         return n
-    if tool == "find_artworks":
+    if tool == "iconclass_count_artworks":
         n = inp.get("notation")
         if isinstance(n, list):
             return f'[{", ".join(n[:3])}{"..." if len(n) > 3 else ""}] (n={len(n)})'
@@ -294,11 +306,11 @@ def summarize_input(c):
 
 def _brief_input(tool, inp):
     """Very short input summary for cache table."""
-    if tool == "search":
+    if tool == "iconclass_search":
         for k in ("query", "semanticQuery"):
             if k in inp:
                 return f'("{inp[k][:25]}")'
-    if tool in ("browse", "resolve", "expand_keys", "search_prefix", "find_artworks"):
+    if tool in ("iconclass_browse_hierarchy", "iconclass_lookup_notations", "iconclass_list_key_variants", "iconclass_list_subtree", "iconclass_count_artworks"):
         n = inp.get("notation")
         if isinstance(n, list):
             return f'([{n[0]}...] n={len(n)})'
@@ -356,7 +368,7 @@ def section_2(calls, startup_events):
 
     # Semantic search breakdown
     sem = [c for c in calls
-           if c["tool"] == "search" and "semanticQuery" in c["input"]]
+           if c["tool"] == "iconclass_search" and "semanticQuery" in c["input"]]
     if sem:
         out.append("### Semantic Search Breakdown\n")
         out.append(f"{len(sem)} calls total.\n")
@@ -526,9 +538,9 @@ def section_5(calls):
     out = ["## 5. Tool-Specific Observations\n"]
 
     # search — keyword vs semantic split
-    search_calls = [c for c in calls if c["tool"] == "search"]
+    search_calls = [c for c in calls if c["tool"] == "iconclass_search"]
     if search_calls:
-        out.append(f"### search ({len(search_calls)} calls)\n")
+        out.append(f"### iconclass_search ({len(search_calls)} calls)\n")
         kw = [c for c in search_calls if "query" in c["input"]]
         sem = [c for c in search_calls if "semanticQuery" in c["input"]]
         out.append(f"- Keyword (FTS): {len(kw)}, semantic: {len(sem)}")
@@ -565,9 +577,9 @@ def section_5(calls):
         out.append("")
 
     # browse
-    br = [c for c in calls if c["tool"] == "browse"]
+    br = [c for c in calls if c["tool"] == "iconclass_browse_hierarchy"]
     if br:
-        out.append(f"### browse ({len(br)} calls)\n")
+        out.append(f"### iconclass_browse_hierarchy ({len(br)} calls)\n")
         notations = Counter(c["input"].get("notation", "?") for c in br)
         out.append(f"- {len(notations)} unique notations browsed")
         top = notations.most_common(10)
@@ -583,9 +595,9 @@ def section_5(calls):
         out.append("")
 
     # resolve
-    rs = [c for c in calls if c["tool"] == "resolve"]
+    rs = [c for c in calls if c["tool"] == "iconclass_lookup_notations"]
     if rs:
-        out.append(f"### resolve ({len(rs)} calls)\n")
+        out.append(f"### iconclass_lookup_notations ({len(rs)} calls)\n")
         # Batch sizes
         sizes = []
         for c in rs:
@@ -607,9 +619,9 @@ def section_5(calls):
         out.append("")
 
     # search_prefix
-    sp = [c for c in calls if c["tool"] == "search_prefix"]
+    sp = [c for c in calls if c["tool"] == "iconclass_list_subtree"]
     if sp:
-        out.append(f"### search_prefix ({len(sp)} calls)\n")
+        out.append(f"### iconclass_list_subtree ({len(sp)} calls)\n")
         prefixes = Counter(c["input"].get("notation", "?") for c in sp)
         top = prefixes.most_common(10)
         if top:
@@ -627,9 +639,9 @@ def section_5(calls):
         out.append("")
 
     # expand_keys
-    ek = [c for c in calls if c["tool"] == "expand_keys"]
+    ek = [c for c in calls if c["tool"] == "iconclass_list_key_variants"]
     if ek:
-        out.append(f"### expand_keys ({len(ek)} calls)\n")
+        out.append(f"### iconclass_list_key_variants ({len(ek)} calls)\n")
         bases = Counter(c["input"].get("notation", "?") for c in ek)
         top = bases.most_common(10)
         if top:
@@ -638,9 +650,9 @@ def section_5(calls):
         out.append("")
 
     # find_artworks
-    fa = [c for c in calls if c["tool"] == "find_artworks"]
+    fa = [c for c in calls if c["tool"] == "iconclass_count_artworks"]
     if fa:
-        out.append(f"### find_artworks ({len(fa)} calls)\n")
+        out.append(f"### iconclass_count_artworks ({len(fa)} calls)\n")
         sizes = []
         all_notations = Counter()
         for c in fa:
@@ -698,7 +710,7 @@ def section_6(calls):
 
     # Semantic search cold vs warm
     sem = [c for c in calls
-           if c["tool"] == "search" and "semanticQuery" in c["input"]]
+           if c["tool"] == "iconclass_search" and "semanticQuery" in c["input"]]
     if sem:
         cold = [c for c in sem if c["ms"] > 5000]
         warm = [c for c in sem if c["ms"] <= 5000]
@@ -729,7 +741,7 @@ def section_7(calls, startup_events):
 
     # Cold semantic outliers
     sem_cold = [c for c in calls
-                if c["tool"] == "search"
+                if c["tool"] == "iconclass_search"
                 and "semanticQuery" in c["input"]
                 and c["ms"] > 5000]
     if sem_cold:
@@ -770,21 +782,21 @@ def section_7(calls, startup_events):
         )
 
     # Broad prefix scans
-    sp = [c for c in calls if c["tool"] == "search_prefix"]
+    sp = [c for c in calls if c["tool"] == "iconclass_list_subtree"]
     short = [c for c in sp if len(c["input"].get("notation", "")) <= 2]
     if short and len(short) > len(sp) // 2:
         recs_low.append(
-            f"**Broad prefix scans** — {len(short)}/{len(sp)} `search_prefix` "
+            f"**Broad prefix scans** — {len(short)}/{len(sp)} `iconclass_list_subtree` "
             f"calls use 1–2 char prefixes, which match thousands of notations. "
             f"Tool description already warns about this — check whether "
             f"clients are paginating exhaustively rather than narrowing."
         )
 
-    # find_artworks usage as a workflow signal
-    fa = [c for c in calls if c["tool"] == "find_artworks"]
+    # iconclass_count_artworks usage as a workflow signal
+    fa = [c for c in calls if c["tool"] == "iconclass_count_artworks"]
     if calls and not fa:
         recs_low.append(
-            f"**No `find_artworks` calls** — clients aren't using the "
+            f"**No `iconclass_count_artworks` calls** — clients aren't using the "
             f"collection-presence link-out. Worth checking whether the tool "
             f"description's ArtResearch.net guidance is reaching the model."
         )
@@ -839,7 +851,7 @@ def section_appendix(calls, logs, sessions):
     for tool in TOOL_ORDER:
         if tool in tool_counts:
             p = 100 * tool_counts[tool] / len(calls)
-            out.append(f"  {tool_counts[tool]:>5} {tool:<20s} ({p:.1f}%)")
+            out.append(f"  {tool_counts[tool]:>5} {tool:<27s} ({p:.1f}%)")
 
     all_notations = set()
     for c in calls:

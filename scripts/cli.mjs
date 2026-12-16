@@ -47,13 +47,13 @@ const CHILDREN_PER_PAGE = 25;
 // `cap`      = the schema param that --max/-n maps to.
 // `page`     = the offset param, for the "pass --offset N for more" hint.
 const VERBS = {
-  search:   { tool: "search",        pos: "query",         required: true, list: "results",     total: "totalResults",     cap: "maxResults",     page: "offset" },
-  semantic: { tool: "search",        pos: "semanticQuery", required: true, list: "results",     total: null,               cap: "maxResults",     page: "offset" },
-  browse:   { tool: "browse",        pos: "notation",                                                                     cap: "maxKeyVariants" },
-  resolve:  { tool: "resolve",       pos: "notation",      multi: true,    list: "notations" },
-  keys:     { tool: "expand_keys",   pos: "notation",                      list: "keyVariants", total: "totalKeyVariants", cap: "maxResults",     page: "offset" },
-  prefix:   { tool: "search_prefix", pos: "notation",                      list: "results",     total: "totalResults",     cap: "maxResults",     page: "offset" },
-  artworks: { tool: "find_artworks", pos: "notation",      multi: true,    list: "notations" },
+  search:   { tool: "iconclass_search",           pos: "query",         required: true, list: "results",     total: "totalResults",     cap: "maxResults",     page: "offset" },
+  semantic: { tool: "iconclass_search",           pos: "semanticQuery", required: true, list: "results",     total: null,               cap: "maxResults",     page: "offset" },
+  browse:   { tool: "iconclass_browse_hierarchy", pos: "notation",                                                                     cap: "maxKeyVariants" },
+  resolve:  { tool: "iconclass_lookup_notations", pos: "notation",      multi: true,    list: "notations" },
+  keys:     { tool: "iconclass_list_key_variants", pos: "notation",                      list: "keyVariants", total: "totalKeyVariants", cap: "maxResults",     page: "offset" },
+  prefix:   { tool: "iconclass_list_subtree",     pos: "notation",                      list: "results",     total: "totalResults",     cap: "maxResults",     page: "offset" },
+  artworks: { tool: "iconclass_count_artworks",   pos: "notation",      multi: true,    list: "notations" },
 };
 
 // The one piece of hand-written copy per verb: everything else in --help is read
@@ -174,7 +174,7 @@ function propType(prop) {
   if (prop.type === "array") return "array";
   if (prop.type === "integer" || prop.type === "number") return "number";
   if (prop.type === "boolean") return "boolean";
-  // resolve/find_artworks.notation is string | string[]
+  // resolve/iconclass_count_artworks.notation is string | string[]
   if (Array.isArray(prop.anyOf) && prop.anyOf.some((b) => b?.type === "array")) return "array";
   return "string";
 }
@@ -376,7 +376,7 @@ function resultNotes(verb, data, args) {
     notes.push(`not found (${data.notFound.length}): ${data.notFound.join(", ")}`);
   }
   if (verb === "artworks") {
-    // find_artworks echoes the code as the label rather than rejecting it.
+    // iconclass_count_artworks echoes the code as the label rather than rejecting it.
     const bare = (data.notations ?? []).filter((n) => n.text === n.notation).map((n) => n.notation);
     if (bare.length) {
       notes.push(`no label for ${bare.join(", ")} — not in the local DB, or unlabelled in this --lang; `

@@ -33,12 +33,12 @@ To use the local server with Claude Desktop (stdio), add to your `claude_desktop
 
 ```bash
 icmcp search "crucifixion" --max 5 --fields notation,text     # JSONL, one row per line
-icmcp semantic "grief and mourning" --max 5                   # semanticQuery mode of `search`
+icmcp semantic "grief and mourning" --max 5                   # semanticQuery mode of `iconclass_search`
 icmcp browse 73D8 --depth 2 --json                            # one object; --json pretty-prints all of it
 icmcp resolve 25F23 "25F23(+46)" 73D82                        # several codes in one call
-icmcp keys 25F23 --max 5 --table                              # expand_keys
-icmcp prefix 73D8 --offset 25                                 # search_prefix
-icmcp artworks 73D6 "73D82(CROSS)"                            # find_artworks
+icmcp keys 25F23 --max 5 --table                              # iconclass_list_key_variants
+icmcp prefix 73D8 --offset 25                                 # iconclass_list_subtree
+icmcp artworks 73D6 "73D82(CROSS)"                            # iconclass_count_artworks
 cat codes.txt | icmcp resolve --stdin                         # batches of up to 25 codes per call
 icmcp tools --compact                                         # capability manifest for agents
 ```
@@ -66,9 +66,9 @@ CI runs `npm test`; only `test:tools` needs to be run by hand.
 
 ## Artwork counts
 
-Artwork count data lives in a separate **sidecar database** (`iconclass-counts.db`, ~1.4 MB) so it can be updated independently of the main 3 GB notation/text/embedding database. The Rijksmuseum collection overlay ships by default with ~20,200 notations and per-notation artwork counts. The `find_artworks` tool returns these counts; the other tools use the sidecar for presence filtering (`onlyWithArtworks`, `collectionId`).
+Artwork count data lives in a separate **sidecar database** (`iconclass-counts.db`, ~1.4 MB) so it can be updated independently of the main 3 GB notation/text/embedding database. The Rijksmuseum collection overlay ships by default with ~20,200 notations and per-notation artwork counts. The `iconclass_count_artworks` tool returns these counts; the other tools use the sidecar for presence filtering (`onlyWithArtworks`, `collectionId`).
 
-Each collection can optionally include a `search_url_template` for generating link-out URLs. The `find_artworks` tool uses these templates to produce clickable links.
+Each collection can optionally include a `search_url_template` for generating link-out URLs. The `iconclass_count_artworks` tool uses these templates to produce clickable links.
 
 To update the Rijksmuseum counts or add a new collection, rebuild only the sidecar — no need to touch the main DB:
 
@@ -195,11 +195,11 @@ Maxima are sized to the hosts' per-result ceilings, not the model's context wind
 
 | Tool / field | Default | Max |
 |--------------|---------|-----|
-| `search` results | 25 | 50 |
-| `search_prefix` results | 25 | 50 |
-| `resolve` notations per call | — | 25 |
-| `find_artworks` notations per call | — | 25 |
-| `browse` depth | 1 | 3 |
-| `browse` children | 25 per parent, 120 per subtree (`subtreeCapped` says when the cap cut it short) | — |
-| Key variants (`browse`, `expand_keys`) | 25 (covers 81% of base notations) | 100 (covers 90%) |
+| `iconclass_search` results | 25 | 50 |
+| `iconclass_list_subtree` results | 25 | 50 |
+| `iconclass_lookup_notations` notations per call | — | 25 |
+| `iconclass_count_artworks` notations per call | — | 25 |
+| `iconclass_browse_hierarchy` depth | 1 | 3 |
+| `iconclass_browse_hierarchy` children | 25 per parent, 120 per subtree (`subtreeCapped` says when the cap cut it short) | — |
+| Key variants (`iconclass_browse_hierarchy`, `iconclass_list_key_variants`) | 25 (covers 81% of base notations) | 100 (covers 90%) |
 | Keywords per notation | — | 40 — the largest in the DB, so none are truncated |

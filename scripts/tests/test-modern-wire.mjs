@@ -122,7 +122,7 @@ try {
   assertEq(list.body?.result?.tools?.length, 6, "all 6 tools are listed");
   assertEq(
     list.body?.result?.tools?.map((t) => t.name).sort().join(","),
-    "browse,expand_keys,find_artworks,resolve,search,search_prefix",
+    "iconclass_browse_hierarchy,iconclass_count_artworks,iconclass_list_key_variants,iconclass_list_subtree,iconclass_lookup_notations,iconclass_search",
     "tool names match the registered set"
   );
   assertEq(
@@ -142,7 +142,7 @@ try {
   section("2. Modern wire — tools/call");
 
   await atest("resolve returns content + structuredContent", async () => {
-    const r = await modernCall("resolve", { notation: ["73D6"], lang: "en" });
+    const r = await modernCall("iconclass_lookup_notations", { notation: ["73D6"], lang: "en" });
     assertEq(r.status, 200, "resolve returns HTTP 200");
     assert(!r.body?.result?.isError, "resolve is not an error result");
     assertEq(r.body?.result?.content?.[0]?.type, "text", "resolve returns a text content block");
@@ -158,7 +158,7 @@ try {
   });
 
   await atest("browse returns the hierarchy payload", async () => {
-    const r = await modernCall("browse", { notation: "73D6", lang: "en" });
+    const r = await modernCall("iconclass_browse_hierarchy", { notation: "73D6", lang: "en" });
     assert(!r.body?.result?.isError, "browse is not an error result");
     assertEq(r.body?.result?.structuredContent?.notation, "73D6", "browse structuredContent.notation is correct");
     assert(
@@ -168,13 +168,13 @@ try {
   });
 
   await atest("search (FTS) returns results", async () => {
-    const r = await modernCall("search", { query: "crucifixion", maxResults: 3, lang: "en" });
+    const r = await modernCall("iconclass_search", { query: "crucifixion", maxResults: 3, lang: "en" });
     assert(!r.body?.result?.isError, "FTS search is not an error result");
     assert(r.body?.result?.structuredContent?.results?.length > 0, "FTS search returns at least one result");
   });
 
   await atest("a tool error comes back as an isError result, not a JSON-RPC error", async () => {
-    const r = await modernCall("search", { semanticQuery: "ships on a stormy sea", maxResults: 3 });
+    const r = await modernCall("iconclass_search", { semanticQuery: "ships on a stormy sea", maxResults: 3 });
     assertEq(r.body?.result?.isError, true, "semantic search without embeddings is an isError result");
     assertEq(
       r.body?.result?.content?.[0]?.text,
@@ -184,7 +184,7 @@ try {
   });
 
   await atest("strict Zod rejection still applies", async () => {
-    const r = await modernCall("resolve", { notation: ["73D6"], bogusParam: true });
+    const r = await modernCall("iconclass_lookup_notations", { notation: ["73D6"], bogusParam: true });
     assert(r.body?.result?.isError, "an unknown argument is rejected on the modern wire too");
     assert(
       String(r.body?.result?.content?.[0]?.text ?? "").includes("bogusParam"),
@@ -246,7 +246,7 @@ try {
       { "mcp-protocol-version": MODERN, "mcp-method": "tools/call" },
       {
         jsonrpc: "2.0", id: 1, method: "tools/call",
-        params: { name: "resolve", arguments: { notation: ["73D6"] }, _meta: envelope() },
+        params: { name: "iconclass_lookup_notations", arguments: { notation: ["73D6"] }, _meta: envelope() },
       }
     );
     assertEq(r.status, 400, "absent Mcp-Name returns HTTP 400");
@@ -322,11 +322,11 @@ try {
       },
     };
     const r = await post(
-      { "mcp-protocol-version": MODERN, "mcp-method": "tools/call", "mcp-name": "resolve" },
-      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "resolve", arguments: { notation: ["73D6"] }, _meta: meta } }
+      { "mcp-protocol-version": MODERN, "mcp-method": "tools/call", "mcp-name": "iconclass_lookup_notations" },
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "iconclass_lookup_notations", arguments: { notation: ["73D6"] }, _meta: meta } }
     );
     assert(!r.body?.result?.isError, "the call succeeds");
-    const [line] = await waitForLines((l) => l.tool === "resolve" && l.client === "log-test-modern");
+    const [line] = await waitForLines((l) => l.tool === "iconclass_lookup_notations" && l.client === "log-test-modern");
     if (assert(line !== undefined, "the tool-call line names the client")) {
       assertEq(line.client_version, "1.2.3", "it carries the client version");
       assertEq(line.protocol, MODERN, "it carries the protocol revision");
@@ -416,7 +416,7 @@ try {
   await atest("tools/call over modern stdio returns structuredContent", async () => {
     const r = await modern.request({
       jsonrpc: "2.0", id: 3, method: "tools/call",
-      params: { name: "resolve", arguments: { notation: ["73D6"], lang: "en" }, _meta: envelope() },
+      params: { name: "iconclass_lookup_notations", arguments: { notation: ["73D6"], lang: "en" }, _meta: envelope() },
     });
     assert(!r.result?.isError, "resolve is not an error result");
     assertEq(

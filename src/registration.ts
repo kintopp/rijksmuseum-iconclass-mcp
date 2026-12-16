@@ -266,10 +266,10 @@ export function registerTools(
   const semanticAvailable = db.embeddingsAvailable && embeddingModel != null;
   const keysAvailable = db.hasKeyExpansion;
 
-  // ── search ─────────────────────────────────────────────────────
+  // ── iconclass_search ───────────────────────────────────────────
 
   server.registerTool(
-    "search",
+    "iconclass_search",
     {
       title: "Search Iconclass",
       description:
@@ -285,7 +285,7 @@ export function registerTools(
         "Keyword results are ranked by collection coverage, then base notations before key variants of matching bases, then FTS relevance; semantic results by similarity. " +
         "totalResults counts rows (each key variant is one); totalBaseNotations counts distinct base notations, a variant counting as its base. " +
         "In semantic mode both count the neighbours ranked (offset + maxResults, fewer if filters leave fewer), not a corpus total.\n\n" +
-        "For enumerating all notations under a prefix, use search_prefix instead.",
+        "For enumerating all notations under a prefix, use iconclass_list_subtree instead.",
       inputSchema: z.object({
         query: optStr()
           .describe(
@@ -319,7 +319,7 @@ export function registerTools(
       ...withOutputSchema(SearchOutput),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    withLogging("search", async (args) => {
+    withLogging("iconclass_search", async (args) => {
       const modes = [args.query, args.semanticQuery].filter(v => v !== undefined);
       if (modes.length === 0) {
         return errorResponse("Provide exactly one of: query or semanticQuery.");
@@ -404,16 +404,16 @@ export function registerTools(
     })
   );
 
-  // ── browse ─────────────────────────────────────────────────────
+  // ── iconclass_browse_hierarchy ─────────────────────────────────
 
   server.registerTool(
-    "browse",
+    "iconclass_browse_hierarchy",
     {
-      title: "Browse Iconclass",
+      title: "Browse Iconclass Hierarchy",
       description:
         "Browse an Iconclass notation's hierarchy: its entry, path, children, cross-references, and key variants. " +
         `Children expand to depth 1-3 (use depth=2 for narrative exploration); wide branches are capped at ${IconclassDb.MAX_CHILDREN_PER_PARENT} children per parent and ${IconclassDb.MAX_SUBTREE_ENTRIES} entries in total; page the top-level children with childOffset. ` +
-        "To list all key variants of a notation, use expand_keys instead of includeKeys.",
+        "To list all key variants of a notation, use iconclass_list_key_variants instead of includeKeys.",
       inputSchema: z.object({
         notation: notationStr().describe("Iconclass notation to browse (e.g. '31A33', '73D82')."),
         lang: LangField(),
@@ -431,7 +431,7 @@ export function registerTools(
       ...withOutputSchema(BrowseOutput),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    withLogging("browse", async (args) => {
+    withLogging("iconclass_browse_hierarchy", async (args) => {
       const result = db.browse(
         args.notation, args.lang, args.includeKeys ?? false,
         args.maxKeyVariants ?? 25, args.keyOffset ?? 0, args.depth ?? 1, args.childOffset ?? 0,
@@ -509,12 +509,12 @@ export function registerTools(
     })
   );
 
-  // ── resolve ────────────────────────────────────────────────────
+  // ── iconclass_lookup_notations ─────────────────────────────────
 
   server.registerTool(
-    "resolve",
+    "iconclass_lookup_notations",
     {
-      title: "Resolve Iconclass Notations",
+      title: "Look Up Iconclass Notations",
       description:
         "Look up one or more Iconclass notations by code. Returns full metadata: " +
         "text, keywords, hierarchy path, children, cross-references, key info, and collection presence. " +
@@ -525,13 +525,13 @@ export function registerTools(
         notation: z.union([
           notationStr(),
           z.array(notationStr()).min(1).max(TOOL_LIMITS.resolve.max),
-        ]).describe("One notation or array of notations to resolve (max 25)."),
+        ]).describe("One notation or array of notations to look up (max 25)."),
         lang: LangField(),
       }).strict(),
       ...withOutputSchema(ResolveOutput),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    withLogging("resolve", async (args) => {
+    withLogging("iconclass_lookup_notations", async (args) => {
       const notations = Array.isArray(args.notation) ? args.notation : [args.notation];
       const entries = db.resolve(notations, args.lang);
 
@@ -556,12 +556,12 @@ export function registerTools(
     })
   );
 
-  // ── expand_keys ────────────────────────────────────────────────
+  // ── iconclass_list_key_variants ────────────────────────────────
 
   server.registerTool(
-    "expand_keys",
+    "iconclass_list_key_variants",
     {
-      title: "Expand Iconclass Keys",
+      title: "List Iconclass Key Variants",
       description:
         "List all key-expanded variants of a base notation with pagination. " +
         "Key expansions add specificity — e.g. 25F23 (beasts of prey) → 25F23(+46) 'sleeping animal(s)'. " +
@@ -569,7 +569,7 @@ export function registerTools(
         "(25F23(+1) 'animals used symbolically' vs 48C7323(+1) 'artist at work'), so read the returned label " +
         "rather than assuming a key's meaning. " +
         "Use this when you need the full list of variants; " +
-        "use browse with includeKeys for a quick preview alongside children." +
+        "use iconclass_browse_hierarchy with includeKeys for a quick preview alongside children." +
         (keysAvailable ? "" : " [currently unavailable — DB does not include key-expanded notations]"),
       inputSchema: z.object({
         notation: notationStr().describe("Base notation to expand (e.g. '25F23'). Must not be a key-expanded notation like '25F23(+46)'."),
@@ -582,13 +582,13 @@ export function registerTools(
       ...withOutputSchema(ExpandKeysOutput),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    withLogging("expand_keys", async (args) => {
+    withLogging("iconclass_list_key_variants", async (args) => {
       if (!keysAvailable) {
         return errorResponse("Key expansion is not available — the loaded DB does not include key-expanded notations.");
       }
       if (/\(\+/.test(args.notation)) {
         return errorResponse(
-          `"${args.notation}" is a key-expanded notation — expand_keys requires a base notation (e.g. "${args.notation.replace(/\(\+[^)]*\)$/, "")}").`
+          `"${args.notation}" is a key-expanded notation — iconclass_list_key_variants requires a base notation (e.g. "${args.notation.replace(/\(\+[^)]*\)$/, "")}").`
         );
       }
       const result = db.expandKeys(args.notation, args.lang, args.maxResults, args.offset ?? 0);
@@ -611,12 +611,12 @@ export function registerTools(
     })
   );
 
-  // ── search_prefix ──────────────────────────────────────────────
+  // ── iconclass_list_subtree ─────────────────────────────────────
 
   server.registerTool(
-    "search_prefix",
+    "iconclass_list_subtree",
     {
-      title: "Search Iconclass by Prefix",
+      title: "List Iconclass Subtree",
       description:
         "Search all notations under a hierarchy subtree by notation prefix. " +
         "Leverages Iconclass's left-to-right hierarchical encoding — " +
@@ -641,7 +641,7 @@ export function registerTools(
       ...withOutputSchema(PrefixSearchOutput),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    withLogging("search_prefix", async (args) => {
+    withLogging("iconclass_list_subtree", async (args) => {
       const badCollection = unknownCollectionError(db, args.collectionId);
       if (badCollection) return badCollection;
       const result = db.searchPrefix(
@@ -662,12 +662,12 @@ export function registerTools(
     })
   );
 
-  // ─── find_artworks ────────────────────────────────────────────────
+  // ─── iconclass_count_artworks ──────────────────────────────────
 
   server.registerTool(
-    "find_artworks",
+    "iconclass_count_artworks",
     {
-      title: "Find Artworks by Notation",
+      title: "Count Artworks by Notation",
       description:
         "Given one or more Iconclass notations, find artworks across collections " +
         "tagged with those subjects. Returns per-collection artwork counts " +
@@ -675,8 +675,8 @@ export function registerTools(
         "An empty collections array means no loaded collection has artworks for that notation — " +
         "the top-level 'collections' field lists all loaded collections. " +
         "Notations are not validated against the local database: unknown codes are echoed back " +
-        "(with the code as their own label) rather than rejected — use resolve to verify existence. " +
-        "Use after search or browse to discover where a subject appears across collections. " +
+        "(with the code as their own label) rather than rejected — use iconclass_lookup_notations to verify existence. " +
+        "Use after iconclass_search or iconclass_browse_hierarchy to discover where a subject appears across collections. " +
         "Each notation also returns an `artResearchUrl` — a link to ArtResearch.net " +
         "(the PHAROS consortium aggregator, ~601K works) covering that notation and all its " +
         "narrower/key-expanded descendants, including codes absent from the local database.",
@@ -690,15 +690,15 @@ export function registerTools(
       ...withOutputSchema(FindArtworksOutput),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    withLogging("find_artworks", async (args) => {
+    withLogging("iconclass_count_artworks", async (args) => {
       const notations = Array.isArray(args.notation) ? args.notation : [args.notation];
       const result = db.findArtworks(notations, args.lang);
 
-      // No "not found" guard by design: find_artworks returns one row per input
+      // No "not found" guard by design: iconclass_count_artworks returns one row per input
       // notation regardless of whether it exists in the local CC0 dump. A code
       // absent from the dump (e.g. a synthesized/named-key notation) still gets a
       // useful artResearchUrl covering it and its descendants, so filtering such
-      // notations out would drop legitimate results. Unlike resolve (which reports
+      // notations out would drop legitimate results. Unlike iconclass_lookup_notations (which reports
       // unknown codes in notFound), an empty collections array here means "no loaded
       // collection has artworks", not "invalid notation".
 

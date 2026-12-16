@@ -12,7 +12,7 @@ license: MIT
 compatibility: Requires the rijksmuseum-iconclass-mcp MCP server and network access.
 metadata:
   version: "0.8.0"
-  last_updated: "2026-11-23"
+  last_updated: "2026-12-16"
 ---
 
 # Iconclass MCP Research Skill
@@ -22,17 +22,24 @@ metadata:
 This server is the **vocabulary layer** — it helps you find and understand Iconclass notation codes. Its companion server, **rijksmuseum-mcp+**, is the **collection layer** that searches actual Rijksmuseum artworks. The two servers are designed to work together. The canonical workflow is:
 
 ```
-DISCOVER  ->  NARROW  ->  RESOLVE  ->  FIND ARTWORKS  ->  HAND OFF
-(search)     (browse)    (resolve)    (find_artworks)    (rijksmuseum-mcp+)
+DISCOVER        iconclass_search
+   ↓
+NARROW          iconclass_browse_hierarchy
+   ↓
+VERIFY          iconclass_lookup_notations
+   ↓
+COUNT ARTWORKS  iconclass_count_artworks
+   ↓
+HAND OFF        search_artwork (rijksmuseum-mcp+)
 ```
 
 When the user's goal is artworks and rijksmuseum-mcp+ is connected, finish by passing the notation codes to its `search_artwork(iconclass: [...])` rather than presenting them as plain text for the user to act on. When the user wants a code or the taxonomy itself, the answer ends here. If it is not available, that's fine — see the fallback guidance below.
 
-For simple single-concept queries ("show me paintings of dogs"), rijksmuseum-mcp+'s `subject` parameter can sometimes find artworks directly without needing notation codes — it searches the same Iconclass label vocabulary. The full Iconclass workflow (search → browse → handoff with `iconclass:`) is most valuable for compound queries, cross-branch discovery, or when the user wants to understand the taxonomy itself.
+For simple single-concept queries ("show me paintings of dogs"), rijksmuseum-mcp+'s `subject` parameter can sometimes find artworks directly without needing notation codes — it searches the same Iconclass label vocabulary. The full Iconclass workflow (`iconclass_search` → `iconclass_browse_hierarchy` → handoff with `iconclass:`) is most valuable for compound queries, cross-branch discovery, or when the user wants to understand the taxonomy itself.
 
 Iconclass is a retrieval tool, not a descriptive language. A notation's meaning comes from its position in the hierarchy, not just its label. Complex artworks carry many codes (often 30+) across different branches because a single image contains multiple subjects — a scene, its setting, its actors, their attributes, symbolic objects. The goal is not to find *the one right code* but to identify the set of codes that carve out the search space you need.
 
-Most of the ~40K base notations are "theoretical" — they exist in the taxonomy but no loaded collection has tagged artworks with them. Check the `collections` array before handing a code to a collection server. An empty array means no loaded collection has artwork-count data for that notation; if you specifically need Rijksmuseum coverage, look for `rijksmuseum`. The `find_artworks` tool returns per-notation artwork counts by loaded collection.
+Most of the ~40K base notations are "theoretical" — they exist in the taxonomy but no loaded collection has tagged artworks with them. Check the `collections` array before handing a code to a collection server. An empty array means no loaded collection has artwork-count data for that notation; if you specifically need Rijksmuseum coverage, look for `rijksmuseum`. The `iconclass_count_artworks` tool returns per-notation artwork counts by loaded collection.
 
 For discovery searches, keep `maxResults` at the default (25) or higher. The collection-presence markers across the full result set are what tell you which codes are worth handing off; a short page hides them.
 
@@ -46,7 +53,7 @@ This server's notation codes are the input to rijksmuseum-mcp+'s `search_artwork
 - **Multiple notations (AND):** `search_artwork(iconclass: ["11H(FRANCIS)53", "25F3"])` — finds artworks tagged with *both* codes
 - **Combined with other filters:** `search_artwork(iconclass: "73D641", type: "painting")` — paintings of the crucified Christ with Mary and John
 
-The `iconclass` parameter accepts exact notation codes (language-independent). These are the same codes returned by this server's `search`, `browse`, `resolve`, and `search_prefix` tools. Note that rijksmuseum-mcp+'s `subject` parameter is different — it searches Iconclass label *text* (primarily Dutch/English), not notation codes.
+The `iconclass` parameter accepts exact notation codes (language-independent). These are the same codes returned by this server's `iconclass_search`, `iconclass_browse_hierarchy`, `iconclass_lookup_notations`, and `iconclass_list_subtree` tools. Note that rijksmuseum-mcp+'s `subject` parameter is different — it searches Iconclass label *text* (primarily Dutch/English), not notation codes.
 
 ---
 
@@ -54,18 +61,18 @@ The `iconclass` parameter accepts exact notation codes (language-independent). T
 
 | Question type | Start here |
 |---|---|
-| "What's the Iconclass code for X?" — known term | `search` with `query` |
-| "Find notations about X" — conceptual / atmospheric | `search` with `semanticQuery` |
-| "What subjects exist under X?" — exploring a branch | `browse` with `depth: 2` |
-| "What does notation 73D82 mean?" | `resolve` with the notation |
-| "What's related to this notation?" | `browse` — shows children, cross-refs, path |
-| "List all key variants of 25F23" | `expand_keys` |
-| "Everything under 'the Crucifixion of Christ'" | `search_prefix` with `73D6` |
-| "Find 'sword' within Virgin Mary subjects" | `search` with `query: "sword"`, `parentNotation: "11F"` |
-| "Which notations have artworks in a collection?" | `search` with `collectionId` (e.g. `"rijksmuseum"`) |
-| "Which notations have artworks at all (any collection)?" | `search` with `onlyWithArtworks: true` |
-| "How many artworks depict X?" | `find_artworks` with notation(s) from a prior search |
-| "Show me artworks about X" | Full workflow: `search` → `find_artworks` → `search_artwork(iconclass: ...)` on rijksmuseum-mcp+ |
+| "What's the Iconclass code for X?" — known term | `iconclass_search` with `query` |
+| "Find notations about X" — conceptual / atmospheric | `iconclass_search` with `semanticQuery` |
+| "What subjects exist under X?" — exploring a branch | `iconclass_browse_hierarchy` with `depth: 2` |
+| "What does notation 73D82 mean?" | `iconclass_lookup_notations` with the notation |
+| "What's related to this notation?" | `iconclass_browse_hierarchy` — shows children, cross-refs, path |
+| "List all key variants of 25F23" | `iconclass_list_key_variants` |
+| "Everything under 'the Crucifixion of Christ'" | `iconclass_list_subtree` with `73D6` |
+| "Find 'sword' within Virgin Mary subjects" | `iconclass_search` with `query: "sword"`, `parentNotation: "11F"` |
+| "Which notations have artworks in a collection?" | `iconclass_search` with `collectionId` (e.g. `"rijksmuseum"`) |
+| "Which notations have artworks at all (any collection)?" | `iconclass_search` with `onlyWithArtworks: true` |
+| "How many artworks depict X?" | `iconclass_count_artworks` with notation(s) from a prior search |
+| "Show me artworks about X" | Full workflow: `iconclass_search` → `iconclass_count_artworks` → `search_artwork(iconclass: ...)` on rijksmuseum-mcp+ |
 | "Show me artworks of [a common animal]" | Start global (no `parentNotation`) — the animal may not be in `25F*`. See Workflow 3 → Searching for a specific animal. |
 
 ---
@@ -88,9 +95,9 @@ Iconclass notations encode hierarchy left-to-right. Understanding the syntax hel
 | `(+42)` | feeding and care of young | damage and repair of work of art |
 | `(+46)` | sleeping animal(s) | *(no such variant)* |
 
-Read the label before using a variant: `expand_keys` the base, or `resolve` the variant. Never carry a key's meaning across branches, and never construct a variant you haven't seen in a response — it may not exist under that base.
+Read the label before using a variant: list the base's variants with `iconclass_list_key_variants`, or look the variant up with `iconclass_lookup_notations`. Never carry a key's meaning across branches, and never construct a variant you haven't seen in a response — it may not exist under that base.
 
-When using `expand_keys`, pass the **base notation** — `25F23`, not `25F23(+46)`. A named notation like `25F23(LION)` is a base notation in its own right, with its own key variants: `expand_keys("25F23(LION)")` lists them, and `expand_keys("25F23")` does not include them.
+When using `iconclass_list_key_variants`, pass the **base notation** — `25F23`, not `25F23(+46)`. A named notation like `25F23(LION)` is a base notation in its own right, with its own key variants: `iconclass_list_key_variants("25F23(LION)")` lists them, and `iconclass_list_key_variants("25F23")` does not include them.
 
 ---
 
@@ -114,7 +121,7 @@ The practical implications:
 3. **Flag the mismatch when presenting results to users.** If a user asks about rabbits and you return notations prefixed "rodents:", add a brief note that the Iconclass label reflects older classification, not modern taxonomy. Silently echoing the label can mislead users who read it as a scientific claim.
 4. **Don't "correct" the notation.** There is no alternative code to use — `25F26(HARE)` is the tagged notation, full stop. Work with it and annotate.
 
-When in doubt, `resolve` the notation and check its hierarchy path — the path shows you which pre-modern conceptual grouping Iconclass has placed the subject in, which is usually what explains a surprising label.
+When in doubt, look the notation up with `iconclass_lookup_notations` and check its hierarchy path — the path shows you which pre-modern conceptual grouping Iconclass has placed the subject in, which is usually what explains a surprising label.
 
 ---
 
@@ -128,9 +135,9 @@ The keyword search (`query`) uses FTS5 across labels (12 languages) and keywords
 
 **Single words are usually best.** FTS matches whole words against the Iconclass vocabulary, so a single specific word ("salamander", "crucifixion", "lute") has the highest recall. Multi-word queries are useful when a single word is too broad — "broken string" to distinguish from intact string instruments, or "Last Supper" to avoid matching other uses of "supper."
 
-**When FTS fails, switch to semantic search.** Use `semanticQuery` when the vocabulary term is unknown or the query is conceptual. Its strength is reaching across branches: "grief and mourning" returns `73D72` (dead Christ), `42E131` (burial rites) and `94N333` (Althaea grieving) together, plus `33A33` (condolence), whose label contains neither query word. It pages with `maxResults` and `offset`, but only to depth 500 (`offset + maxResults ≤ 500`; deeper matches are weak), and its `totalResults` counts the neighbours ranked, not a corpus total. Only base notations are embedded — key-expanded variants never appear in semantic results — so use it to locate the right branch, then `browse`, `expand_keys` or `search_prefix` to enumerate it.
+**When FTS fails, switch to semantic search.** Use `semanticQuery` when the vocabulary term is unknown or the query is conceptual. Its strength is reaching across branches: "grief and mourning" returns `73D72` (dead Christ), `42E131` (burial rites) and `94N333` (Althaea grieving) together, plus `33A33` (condolence), whose label contains neither query word. It pages with `maxResults` and `offset`, but only to depth 500 (`offset + maxResults ≤ 500`; deeper matches are weak), and its `totalResults` counts the neighbours ranked, not a corpus total. Only base notations are embedded — key-expanded variants never appear in semantic results — so use it to locate the right branch, then `iconclass_browse_hierarchy`, `iconclass_list_key_variants` or `iconclass_list_subtree` to enumerate it.
 
-**Keyword search returns key variants too, after their base notations.** Key variants are indexed alongside base notations, so `search(query: "salamander")` matches 426 rows: 8 base notations and 418 `(+N)` variants of `25FF412`. Within each coverage tier, a variant whose base is also listed ranks after the base notations, so the first page shows `25FF412` and `11I62(ANANIAS)` (salamander as Ananias's attribute) before any variant. A variant that matched on its key alone keeps its relevance rank: "sleeping" puts `25F(+46)` "animals (+ sleeping animal(s))" 2nd. `totalResults` counts rows; `totalBaseNotations` counts distinct concepts, with each variant counting as its base (426 rows → 8). Add `onlyWithArtworks: true` to keep only notations with coverage (426 → 1).
+**Keyword search returns key variants too, after their base notations.** Key variants are indexed alongside base notations, so `iconclass_search(query: "salamander")` matches 426 rows: 8 base notations and 418 `(+N)` variants of `25FF412`. Within each coverage tier, a variant whose base is also listed ranks after the base notations, so the first page shows `25FF412` and `11I62(ANANIAS)` (salamander as Ananias's attribute) before any variant. A variant that matched on its key alone keeps its relevance rank: "sleeping" puts `25F(+46)` "animals (+ sleeping animal(s))" 2nd. `totalResults` counts rows; `totalBaseNotations` counts distinct concepts, with each variant counting as its base (426 rows → 8). Add `onlyWithArtworks: true` to keep only notations with coverage (426 → 1).
 
 **Non-English queries work.** FTS covers all 13 languages. Dutch "kruisiging", German "Kreuzigung", and French "crucifixion" all find the same notation.
 
@@ -138,21 +145,21 @@ The keyword search (`query`) uses FTS5 across labels (12 languages) and keywords
 
 ## Critical Parameter Distinctions
 
-### `browse` vs `expand_keys` for key variants
+### `iconclass_browse_hierarchy` vs `iconclass_list_key_variants` for key variants
 
 Both can show key-expanded variants (e.g. `25F23(+46)` "beasts of prey, sleeping"), but they serve different purposes:
 
-- `browse` with `includeKeys: true`: quick preview of key variants alongside the entry's children, path, and cross-refs. Use for orientation — "what modifiers exist for this notation?"
-- `expand_keys`: paginated list of all key variants with full metadata. Use when you need the complete inventory — some base notations have 200+ variants; `browse` shows 25 by default (`maxKeyVariants` up to 100, `keyOffset` to page) alongside everything else it returns.
+- `iconclass_browse_hierarchy` with `includeKeys: true`: quick preview of key variants alongside the entry's children, path, and cross-refs. Use for orientation — "what modifiers exist for this notation?"
+- `iconclass_list_key_variants`: paginated list of all key variants with full metadata. Use when you need the complete inventory — some base notations have 200+ variants; `iconclass_browse_hierarchy` shows 25 by default (`maxKeyVariants` up to 100, `keyOffset` to page) alongside everything else it returns.
 
 Key meanings are branch-specific — see Notation Syntax.
 
-### `search` with `parentNotation` vs `search_prefix`
+### `iconclass_search` with `parentNotation` vs `iconclass_list_subtree`
 
 Both restrict to a subtree, but they answer different questions:
 
-- `search(query=..., parentNotation="11F")`: keyword search *within* a subtree — "find notations about 'sword' under Virgin Mary" (`11F2412` Mary pierced by seven swords, `11F252` Mary pierced by a sword). Combines text relevance with hierarchical scoping.
-- `search_prefix(notation="11F")`: enumerate *all* notations starting with a prefix, ordered alphabetically. No text search — pure hierarchy traversal. Use when you want the full inventory of a branch. Supports `collectionId` to filter to notations with artworks in a specific loaded collection, and `baseOnly: true` to skip key variants (`11H(`: 90,464 rows → 6,030).
+- `iconclass_search(query=..., parentNotation="11F")`: keyword search *within* a subtree — "find notations about 'sword' under Virgin Mary" (`11F2412` Mary pierced by seven swords, `11F252` Mary pierced by a sword). Combines text relevance with hierarchical scoping.
+- `iconclass_list_subtree(notation="11F")`: enumerate *all* notations starting with a prefix, ordered alphabetically. No text search — pure hierarchy traversal. Use when you want the full inventory of a branch. Supports `collectionId` to filter to notations with artworks in a specific loaded collection, and `baseOnly: true` to skip key variants (`11H(`: 90,464 rows → 6,030).
 
 If `parentNotation` returns zero results, the concept may exist in a different branch. Try removing the scope for a global search, or broadening to a parent prefix (e.g. `"11"` instead of `"11F"`).
 
@@ -166,13 +173,13 @@ Start with keyword search. If the term is unknown or the concept is atmospheric/
 
 ```
 # Known term — 816 matches; the canonical code is not ranked first
-search(query: "crucifixion")
+iconclass_search(query: "crucifixion")
 # -> 31E2356 "violent death by crucifixion" [3 > 31 > 31E]
 # -> ... 73D6 (rijksmuseum) "the crucifixion of Christ" [7 > 73 > 73D]  <- 3rd
 # Scan the full result set — keyword results rank by collection coverage, then bases before key variants of listed bases, then FTS relevance, not by canonicalness.
 
 # Unknown vocabulary — concept search, reaches across branches
-search(semanticQuery: "grief and mourning")
+iconclass_search(semanticQuery: "grief and mourning")
 # -> 73D72 "the mourning over the dead Christ" [7 > 73 > 73D]
 # -> 42E131 "mourning the dead" [4 > 42 > 42E]
 # -> 94N333 "Althaea grieving at the death of her brothers" [9 > 94 > 94N]
@@ -180,10 +187,10 @@ search(semanticQuery: "grief and mourning")
 
 ### 2. Explore a Hierarchy Branch
 
-Use `browse` with `depth: 2` for narrative exploration — it returns the entry, its children, and their children in one call.
+Use `iconclass_browse_hierarchy` with `depth: 2` for narrative exploration — it returns the entry, its children, and their children in one call.
 
 ```
-browse(notation: "73D6", depth: 2)
+iconclass_browse_hierarchy(notation: "73D6", depth: 2)
 # -> 73D6 "the crucifixion of Christ: Christ's death on the cross; Golgotha"
 #      73D64 "crucified Christ, with particular persons under the cross"
 #        73D641 "crucified Christ with Mary and John on either side; Holy Rood"
@@ -203,13 +210,13 @@ The same concept can appear in multiple Iconclass branches because the system cl
 - `11H(BERNARD)` — St. Bernard with a white dog among his possible attributes (saint iconography)
 - `25FF21` — fabulous animals ~ domestic animals (fabulous-animal context)
 
-Use keyword or semantic search to discover all branches, then `resolve` to compare them side by side:
+Use keyword or semantic search to discover all branches, then `iconclass_lookup_notations` to compare them side by side:
 
 ```
-search(query: "dog", maxResults: 25)
+iconclass_search(query: "dog", maxResults: 25)
 # -> multiple notations across branches 11, 25, 34, 46...
 
-resolve(notation: ["34B11", "11H(BERNARD)", "25FF21"])
+iconclass_lookup_notations(notation: ["34B11", "11H(BERNARD)", "25FF21"])
 # -> full metadata for comparison — paths, keywords, collection presence
 ```
 
@@ -225,9 +232,9 @@ Three patterns to recognise:
 
 Search strategy for a specific animal:
 
-1. **Start global, not scoped.** `search(query: "animal-name", maxResults: 25)` — do **not** pass `parentNotation: "25F"`. A scoped search hides the cross-branch reality.
+1. **Start global, not scoped.** `iconclass_search(query: "animal-name", maxResults: 25)` — do **not** pass `parentNotation: "25F"`. A scoped search hides the cross-branch reality.
 2. **Read the branches, not just the labels.** The hierarchy path on each result tells you which cultural role the notation captures. For horse you will see `46C13*` (transport), `11H(GEORGE)` (saint), `25FF24(PEGASUS)` (myth), etc.
-3. **Use `find_artworks` counts to choose.** When an animal appears in several branches, a collection usually tags most artworks with one canonical notation. The one with the strongest coverage in your target collection is the best handoff code. A `25F*` notation with no target-collection counts is a strong signal that the collection may use a different branch's code for that animal.
+3. **Use `iconclass_count_artworks` counts to choose.** When an animal appears in several branches, a collection usually tags most artworks with one canonical notation. The one with the strongest coverage in your target collection is the best handoff code. A `25F*` notation with no target-collection counts is a strong signal that the collection may use a different branch's code for that animal.
 4. **For compound queries, combine across branches.** "Artworks of St. George with a horse" is `search_artwork(iconclass: ["11H(GEORGE)", ...])` where the second code is whichever transport/saint horse notation actually has coverage — not `25F24(HORSE)`, which does not exist.
 
 When presenting results to users, flag the pattern honestly. A user who asked for horse images should be told the animal tree doesn't cover horses and that the catalogue indexes them by role; silently returning only `11H(GEORGE)` results without that context can mislead.
@@ -238,11 +245,11 @@ When you know the branch but need to find a specific concept within it, use `par
 
 ```
 # "reading" within New Testament (73)
-search(query: "reading", parentNotation: "73")
+iconclass_search(query: "reading", parentNotation: "73")
 # -> 73A51 "Mary alone reading", 73B732 "Mary teaches the Christ-child to read"
 
 # "crown" within saints (11H)
-search(query: "crown", parentNotation: "11H")
+iconclass_search(query: "crown", parentNotation: "11H")
 # -> notations about crowned saints, martyrs' crowns, etc.
 ```
 
@@ -254,15 +261,15 @@ Complex artworks carry codes from multiple branches because a single image conta
 
 ```
 # Scene
-search(query: "Francis", parentNotation: "11H")
+iconclass_search(query: "Francis", parentNotation: "11H")
 # -> 11H(FRANCIS)53 "St. Francis of Assisi preaching to the birds"
 
 # Animals
-search(query: "birds", parentNotation: "25F")
+iconclass_search(query: "birds", parentNotation: "25F")
 # -> 25F3 "birds"
 
 # Setting
-browse(notation: "25H1", depth: 2)
+iconclass_browse_hierarchy(notation: "25H1", depth: 2)
 # -> landscape subcategories
 ```
 
@@ -272,37 +279,37 @@ When no notation exactly captures a nuanced concept (e.g., a broken lute string 
 
 ### 6. Check Artwork Counts
 
-After discovering notation codes via `search` or `browse`, use `find_artworks` to check artwork counts in the loaded collection overlays. This answers "how many artworks in the available collections use this subject?" — essential for gauging a notation's practical usefulness before handing it to rijksmuseum-mcp+ or another collection server.
+After discovering notation codes via `iconclass_search` or `iconclass_browse_hierarchy`, use `iconclass_count_artworks` to check artwork counts in the loaded collection overlays. This answers "how many artworks in the available collections use this subject?" — essential for gauging a notation's practical usefulness before handing it to rijksmuseum-mcp+ or another collection server.
 
 ```
 # Single notation
-find_artworks(notation: "73D6")
+iconclass_count_artworks(notation: "73D6")
 # -> 73D6 "the crucifixion of Christ: Christ's death on the cross; Golgotha"
 #      Rijksmuseum, Amsterdam: matching artworks
 
 # Batch: compare counts across multiple notations (up to 25)
-find_artworks(notation: ["34B11", "25F23", "11H(FRANCIS)53"])
+iconclass_count_artworks(notation: ["34B11", "25F23", "11H(FRANCIS)53"])
 # -> per-notation breakdown with per-collection artwork counts
 ```
 
-**When to use `find_artworks` vs `collections`:**
-- `collections` (returned by `search`, `browse`, `resolve`) gives a quick signal — "does any loaded collection have artworks for this code?" Useful for filtering during discovery.
-- `find_artworks` gives exact artwork counts by collection. Use it when you need to know *how many* artworks are tagged with a notation, or when comparing coverage across notations before handoff.
+**When to use `iconclass_count_artworks` vs `collections`:**
+- `collections` (returned by `iconclass_search`, `iconclass_browse_hierarchy`, `iconclass_lookup_notations`) gives a quick signal — "does any loaded collection have artworks for this code?" Useful for filtering during discovery.
+- `iconclass_count_artworks` gives exact artwork counts by collection. Use it when you need to know *how many* artworks are tagged with a notation, or when comparing coverage across notations before handoff.
 
 **Practical patterns:**
 
-- **After narrowing to a handful of codes:** Run `find_artworks` on your shortlist to see counts, then hand off the codes with the best coverage to rijksmuseum-mcp+.
-- **Comparing parent vs child notations:** When a parent and a more specific child seem interchangeable (e.g. `73D6` "Crucifixion" vs `73D641` "crucified Christ with Mary and John"), `find_artworks` reveals which one the target collection actually uses more often — the one with stronger coverage is usually the better handoff code.
+- **After narrowing to a handful of codes:** Run `iconclass_count_artworks` on your shortlist to see counts, then hand off the codes with the best coverage to rijksmuseum-mcp+.
+- **Comparing parent vs child notations:** When a parent and a more specific child seem interchangeable (e.g. `73D6` "Crucifixion" vs `73D641` "crucified Christ with Mary and John"), `iconclass_count_artworks` reveals which one the target collection actually uses more often — the one with stronger coverage is usually the better handoff code.
 - **Checking before handoff:** A notation with no artwork counts in the target collection will usually return nothing on that collection server. Look for a parent or sibling notation instead.
-- **When all queried notations return no counts:** The specific codes may be too narrow, or the notation may not exist in the canonical database. First `resolve` any uncertain code; if it exists, try the parent notation — often the broader category has artworks even when the children don't:
+- **When all queried notations return no counts:** The specific codes may be too narrow, or the notation may not exist in the canonical database. First check any uncertain code with `iconclass_lookup_notations`; if it exists, try the parent notation — often the broader category has artworks even when the children don't:
   ```
   # A deep child of "crucified Christ with Mary and John" — no target-collection counts
   # Try the parent:
-  find_artworks(notation: "73D641")
+  iconclass_count_artworks(notation: "73D641")
   # -> target collections may have broader matches
   ```
 
-The `lang` parameter controls the language of notation labels in the response (default: `"en"`). Some collection overlays may include link-out URL templates; if a collection has no template, `find_artworks` returns counts without a URL. `find_artworks` also returns a ready-to-use `artResearchUrl` for each notation — a PHAROS-consortium aggregator link covering that notation and its narrower/key-expanded descendants — offer it to the user as a general web fallback.
+The `lang` parameter controls the language of notation labels in the response (default: `"en"`). Some collection overlays may include link-out URL templates; if a collection has no template, `iconclass_count_artworks` returns counts without a URL. `iconclass_count_artworks` also returns a ready-to-use `artResearchUrl` for each notation — a PHAROS-consortium aggregator link covering that notation and its narrower/key-expanded descendants — offer it to the user as a general web fallback.
 
 ### 7. Cross-Server Handoff to rijksmuseum-mcp+
 
@@ -310,11 +317,11 @@ This is the terminal step of most workflows. Once you have notation codes with c
 
 ```
 # Step 1: discover the code
-search(query: "Jerome")
+iconclass_search(query: "Jerome")
 # -> 11H(JEROME) (rijksmuseum) "the monk and hermit Jerome (Hieronymus)"
 
 # Step 2: check artwork counts
-find_artworks(notation: "11H(JEROME)")
+iconclass_count_artworks(notation: "11H(JEROME)")
 # -> per-collection artwork counts
 
 # Step 3: hand off to rijksmuseum-mcp+
@@ -337,7 +344,7 @@ search_artwork(iconclass: ["11H(JEROME)", "25F23"])
 
 ### When rijksmuseum-mcp+ is not available
 
-If `search_artwork` is not available (the server is not connected), present the notation codes you've found with their collection coverage, artwork counts, and hierarchy context — this is more useful than bare codes alone. If `find_artworks` returns link-out URLs for a loaded collection, include them; otherwise, offer the `artResearchUrl` field returned by `find_artworks` as a broader web fallback.
+If `search_artwork` is not available (the server is not connected), present the notation codes you've found with their collection coverage, artwork counts, and hierarchy context — this is more useful than bare codes alone. If `iconclass_count_artworks` returns link-out URLs for a loaded collection, include them; otherwise, offer the `artResearchUrl` field returned by `iconclass_count_artworks` as a broader web fallback.
 
 To enable direct artwork search in future conversations, the user can install the companion server **rijksmuseum-mcp+** from [github.com/kintopp/rijksmuseum-mcp-plus](https://github.com/kintopp/rijksmuseum-mcp-plus).
 
@@ -348,18 +355,18 @@ To enable direct artwork search in future conversations, the user can install th
 | Issue | Workaround |
 |---|---|
 | British/American spelling — "odour" vs "odor" | Try both spellings. `semanticQuery` handles this automatically. |
-| `browse` caps children at 25 per parent | Page them with `childOffset`. To enumerate the whole subtree rather than one level, use `search_prefix` with `baseOnly: true`. |
-| Resolve batch limit of 25 | Discover with `search`; `resolve` the shortlist you need full metadata on. |
+| `iconclass_browse_hierarchy` caps children at 25 per parent | Page them with `childOffset`. To enumerate the whole subtree rather than one level, use `iconclass_list_subtree` with `baseOnly: true`. |
+| `iconclass_lookup_notations` batch limit of 25 | Discover with `iconclass_search`, then look up only the shortlist you need full metadata on. |
 | `parentNotation` returns 0 but concept exists | The concept may live in a different branch. Remove the scope and search globally. |
-| Key expansion labels can mislead | Key meanings are branch-specific — `(+42)` is "feeding and care of young" under `25F23`, "damage and repair of work of art" under `48C7323`. Read the label via `expand_keys`/`resolve`. See Notation Syntax. |
+| Key expansion labels can mislead | Key meanings are branch-specific — `(+42)` is "feeding and care of young" under `25F23`, "damage and repair of work of art" under `48C7323`. Read the label via `iconclass_list_key_variants`/`iconclass_lookup_notations`. See Notation Syntax. |
 | `totalResults` looks far too high | It counts rows, including every key variant. Read `totalBaseNotations` for the number of distinct concepts ("salamander": 426 rows, 8 base notations). Within each coverage tier, base notations rank ahead of any variant whose base is also listed; `onlyWithArtworks: true` keeps only notations with coverage. |
 | Key variant labels switch to English | In `nl`, `es`, `fi`, `pl`, `zh` and `hu`, a variant whose key has no translation is labelled in English, so it still names the key: `73D6` is "kruisdood" but `73D6(+3)` is "the crucifixion of Christ… (+ angel(s))". Match variants to their base by the notation code. |
 | Category labels reflect pre-modern iconography, not modern taxonomy | Treat labels as index terms, not scientific definitions. Flag mismatches to users (e.g. hares under "rodents"). See Labels Reflect Iconography, Not Modern Taxonomy. |
 | Common animals (horse, goat, rooster, salamander) have no notation in `25F*` | Search globally, not scoped to `25F*`. The animal's code is in husbandry, transport, saints, mythology, literature, or the fabulous tree. See Workflow 3 → "Searching for a specific animal." |
-| `find_artworks` batch limit of 25 | Call it on a shortlist. For broad coverage questions use `search` with `onlyWithArtworks` or `collectionId` instead. |
+| `iconclass_count_artworks` batch limit of 25 | Call it on a shortlist. For broad coverage questions use `iconclass_search` with `onlyWithArtworks` or `collectionId` instead. |
 | Artwork-count overlays are collection-specific | Check the top-level `collections` field to see which overlays are loaded. Coverage changes when the sidecar database is updated. |
-| `find_artworks` says "no loaded collection has artworks" | The notation has no counts in the loaded overlays, or the input notation may not exist. Use `resolve` to verify uncertain codes, then try a parent or sibling notation. |
-| Verifying a notation exists | `resolve` lists absent codes in `notFound` rather than dropping them. Check `notFound`, not the length of `notations`: a call where every code is absent is not an error, it returns empty `notations`. Padding around a code is ignored. |
+| `iconclass_count_artworks` says "no loaded collection has artworks" | The notation has no counts in the loaded overlays, or the input notation may not exist. Use `iconclass_lookup_notations` to verify uncertain codes, then try a parent or sibling notation. |
+| Verifying a notation exists | `iconclass_lookup_notations` lists absent codes in `notFound` rather than dropping them. Check `notFound`, not the length of `notations`: a call where every code is absent is not an error, it returns empty `notations`. Padding around a code is ignored. |
 
 ---
 

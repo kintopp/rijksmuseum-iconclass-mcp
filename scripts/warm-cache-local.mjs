@@ -43,7 +43,7 @@ const PROJECT_ROOT = resolve(__dirname, "..");
 const DEFAULT_FILE = resolve(__dirname, "warm-cache-prompts.tsv");
 
 // Tools whose content text should be a compact human-readable summary, not raw JSON.
-const COMPACT_CONTENT_TOOLS = new Set(["search", "browse", "resolve", "expand_keys", "search_prefix"]);
+const COMPACT_CONTENT_TOOLS = new Set(["iconclass_search", "iconclass_browse_hierarchy", "iconclass_lookup_notations", "iconclass_list_key_variants", "iconclass_list_subtree"]);
 
 const USAGE = "Usage: node scripts/warm-cache-local.mjs [--file PATH] [--concurrency N] [--validate]";
 

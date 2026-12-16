@@ -46,12 +46,12 @@ const callFor = (i) => {
   const tag = UNIQUE ? " " + i.toString(26).replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 26))) : "";
   const n = NOTATIONS[i % NOTATIONS.length];
   switch (i % 6) {
-    case 0: return { name: "search", arguments: { query: w + tag } };
-    case 1: return { name: "search", arguments: { semanticQuery: `${w} with a ${w2}${tag}` } };
-    case 2: return { name: "resolve", arguments: { notation: [n], lang: "en" } };
-    case 3: return { name: "browse", arguments: { notation: n } };
-    case 4: return { name: "search_prefix", arguments: { notation: n.slice(0, 3) } };
-    default: return { name: "expand_keys", arguments: { notation: "25F23" } };
+    case 0: return { name: "iconclass_search", arguments: { query: w + tag } };
+    case 1: return { name: "iconclass_search", arguments: { semanticQuery: `${w} with a ${w2}${tag}` } };
+    case 2: return { name: "iconclass_lookup_notations", arguments: { notation: [n], lang: "en" } };
+    case 3: return { name: "iconclass_browse_hierarchy", arguments: { notation: n } };
+    case 4: return { name: "iconclass_list_subtree", arguments: { notation: n.slice(0, 3) } };
+    default: return { name: "iconclass_list_key_variants", arguments: { notation: "25F23" } };
   }
 };
 

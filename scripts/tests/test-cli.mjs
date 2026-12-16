@@ -140,7 +140,7 @@ const sc = await runAll({
 });
 const call = (r) => JSON.parse(r.stdout);
 if (assertEq(sc.search.code, 0, "search --show-call: exit 0")) {
-  eqList(call(sc.search), { tool: "search", arguments: { onlyWithArtworks: true, lang: "de", maxResults: 3, query: "angel" } },
+  eqList(call(sc.search), { tool: "iconclass_search", arguments: { onlyWithArtworks: true, lang: "de", maxResults: 3, query: "angel" } },
     "search: flags, --lang=, -n → maxResults, positional → query");
 }
 if (assertEq(sc.browse.code, 0, "browse --show-call: exit 0")) {
@@ -247,7 +247,7 @@ eqList(notations(b.keys), ["25F23(+0)"], "keys --stdin: one call per line");
 eqList(errLines(b.keys), ["1 shown (offset 0) of 30; pass --offset 1 for more", "0 shown (offset 0) of 0"], "one summary per call");
 assertEq(b.fail.code, 1, "a failing line: exit 1");
 eqList(errLines(b.fail), [
-  '[25F23(+46)] "25F23(+46)" is a key-expanded notation — expand_keys requires a base notation (e.g. "25F23").',
+  '[25F23(+46)] "25F23(+46)" is a key-expanded notation — iconclass_list_key_variants requires a base notation (e.g. "25F23").',
   "1 of 2 call(s) failed",
 ], "the failing line is labelled, and the rest still run");
 assertEq(notations(b.fail).length, 1, "the good line still printed");
@@ -276,7 +276,7 @@ assertEq(e.semantic.stderr, "Semantic search requires embeddings and an embeddin
 assertEq(e.dead.code, 1, "dead --http: exit 1");
 assert(e.dead.stderr.startsWith("Connection failed:"), "dead --http says so");
 if (assert(fs.existsSync(STATS), "stdio server flushes usage counters when the client hangs up")) {
-  assertEq(JSON.parse(fs.readFileSync(STATS, "utf8")).tools.resolve?.calls, 1, "the flushed counters hold the call");
+  assertEq(JSON.parse(fs.readFileSync(STATS, "utf8")).tools.iconclass_lookup_notations?.calls, 1, "the flushed counters hold the call");
   fs.rmSync(STATS);
 }
 
@@ -326,7 +326,7 @@ if (assertEq(hl.compact.code, 0, "tools --compact: exit 0")) {
   assertEq(m.find((x) => x.verb === "semantic").args.semanticQuery, "string!", "semantic requires semanticQuery");
   assertEq(m.find((x) => x.verb === "browse").result, "single", "browse is a single object");
 }
-assertEq(hl.tools.stdout.split("\n")[2], "browse    browse", "tools table");
+assertEq(hl.tools.stdout.split("\n")[2], "browse    iconclass_browse_hierarchy", "tools table");
 
 // Each example, word-split as a shell would, against the data it documents.
 const shellWords = (cmd) => [...cmd.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);

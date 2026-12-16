@@ -13,7 +13,7 @@
 // children[] is trimmed to the seeded set. refs[] and path[] keep their real values,
 // so unresolved references and parents occur exactly as they do in production.
 // Collection counts are real for rijksmuseum. "testmuseum" is invented: a second
-// collection gives coverage two tiers and gives find_artworks a search_url_template.
+// collection gives coverage two tiers and gives iconclass_count_artworks a search_url_template.
 
 import Database from "better-sqlite3";
 import fs from "node:fs";

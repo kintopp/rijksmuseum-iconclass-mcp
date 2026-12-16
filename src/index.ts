@@ -182,7 +182,7 @@ function createServer(): McpServer {
         "Collection presence shows which loaded collections have artworks for each notation. " +
         "Use collectionId to filter results to a specific collection.\n\n" +
 
-        "Workflow: search/browse here to find notation codes, then pass them to a collection server's " +
+        "Workflow: iconclass_search or iconclass_browse_hierarchy here to find notation codes, then pass them to a collection server's " +
         "search_artwork(iconclass=...) for artworks matching that subject; multiple codes are AND-combined.",
     }
   );

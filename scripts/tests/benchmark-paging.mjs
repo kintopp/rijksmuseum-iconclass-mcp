@@ -439,12 +439,12 @@ heading("6. Token estimation — LLM context cost per response");
       const ns = db.prepare("SELECT notation FROM notations WHERE is_key_expanded = 0 ORDER BY RANDOM() LIMIT 25").pluck().all();
       return { notations: batchResolve(ns), collections: [] };
     }},
-    { label: "expand_keys (200 variants)", fn: () => {
+    { label: "iconclass_list_key_variants (200 variants)", fn: () => {
       const base = "11H";
       const rows = stmtKeyVariantsPage.all(base, 200, 0);
       return { notation: base, baseEntry: resolveEntry(base), keyVariants: rows.map(r => resolveEntry(r.notation)).filter(Boolean), totalKeyVariants: 335, collections: [] };
     }},
-    { label: "expand_keys (335 variants)", fn: () => {
+    { label: "iconclass_list_key_variants (335 variants)", fn: () => {
       const base = "11H";
       const rows = stmtKeyVariantsPage.all(base, 335, 0);
       return { notation: base, baseEntry: resolveEntry(base), keyVariants: rows.map(r => resolveEntry(r.notation)).filter(Boolean), totalKeyVariants: 335, collections: [] };

@@ -64,9 +64,9 @@ To add your own instructions, such as how to cite results, don't edit the instal
 
 ## How it works
 
-When you ask a question, your AI assistant sends it to the rijksmuseum-iconclass-mcp server using the Model Context Protocol (MCP) standard. The server holds a SQLite database of c. 1.3M Iconclass notations. Depending on the query, the server can search this database in two complementary ways: a fast full-text search that matches keywords, or a semantic search that uses vector embeddings (numerical representations of meaning) to find notations by concept rather than exact wording. A separate, small database records how many artworks in the Rijksmuseum collection are tagged with each notation, letting the server report back to a user not just what a code means but how many artworks exist for it. The server exposes six tools — search, browse, resolve, expand_keys, search_prefix, and find_artworks – which are described in more details below. 
+When you ask a question, your AI assistant sends it to the rijksmuseum-iconclass-mcp server using the Model Context Protocol (MCP) standard. The server holds a SQLite database of c. 1.3M Iconclass notations. Depending on the query, the server can search this database in two complementary ways: a fast full-text search that matches keywords, or a semantic search that uses vector embeddings (numerical representations of meaning) to find notations by concept rather than exact wording. A separate, small database records how many artworks in the Rijksmuseum collection are tagged with each notation, letting the server report back to a user not just what a code means but how many artworks exist for it. The server exposes six tools — `iconclass_search`, `iconclass_browse_hierarchy`, `iconclass_lookup_notations`, `iconclass_list_key_variants`, `iconclass_list_subtree` and `iconclass_count_artworks` – which are described in more details below. 
 
-### `search` — keyword or semantic search
+### `iconclass_search` — keyword or semantic search
 
 Find notations by text or concept.
 
@@ -87,7 +87,7 @@ semanticQuery: "domestic animals" → top matches by embedding similarity
 
 Provide exactly one of `query` or `semanticQuery`.
 
-### `browse` — navigate the hierarchy
+### `iconclass_browse_hierarchy` — navigate the hierarchy
 
 Explore a notation's place in the tree: path, children (expandable to depth 1–3), cross-references, key variants.
 
@@ -96,7 +96,7 @@ notation: "73D", depth: 2  → Passion of Christ, children + grandchildren
 notation: "25F23", includeKeys: true  → 204 key-expanded variants
 ```
 
-### `resolve` — batch notation lookup
+### `iconclass_lookup_notations` — batch notation lookup
 
 Look up one or more notations by code. Accepts a single string or an array of up to 25.
 
@@ -104,7 +104,7 @@ Look up one or more notations by code. Accepts a single string or an array of up
 notation: ["73D6", "31A33", "25F23"]  → full metadata for each
 ```
 
-### `expand_keys` — key variant exploration
+### `iconclass_list_key_variants` — key variant exploration
 
 Given a base notation, return all its key-expanded variants with texts and collection data.
 
@@ -112,7 +112,7 @@ Given a base notation, return all its key-expanded variants with texts and colle
 notation: "25F23"  → 204 variants (swimming, sleeping, fighting, etc.)
 ```
 
-### `search_prefix` — hierarchical subtree search
+### `iconclass_list_subtree` — hierarchical subtree search
 
 Find all notations under a hierarchy prefix. Leverages Iconclass's left-to-right encoding.
 
@@ -121,7 +121,7 @@ notation: "73D8"  → 8 notations under "instruments of the Passion"
 notation: "25F"   → all animal notations
 ```
 
-### `find_artworks` — how many artworks use this subject?
+### `iconclass_count_artworks` — how many artworks use this subject?
 
 Given one or more notations, check which collections have artworks tagged with those notations. Returns per-collection artwork counts and link-out URLs where available. An empty `collections` array means no loaded collection has artworks for that notation — try a parent or sibling notation instead.
 
@@ -142,12 +142,12 @@ graph TB
 
     HTTP --> MCP["MCP Server<br/>rijksmuseum-iconclass-mcp"]
 
-    MCP --> T1["search"]
-    MCP --> T2["browse"]
-    MCP --> T3["resolve"]
-    MCP --> T4["expand_keys"]
-    MCP --> T5["search_prefix"]
-    MCP --> T6["find_artworks"]
+    MCP --> T1["iconclass_search"]
+    MCP --> T2["iconclass_browse_hierarchy"]
+    MCP --> T3["iconclass_lookup_notations"]
+    MCP --> T4["iconclass_list_key_variants"]
+    MCP --> T5["iconclass_list_subtree"]
+    MCP --> T6["iconclass_count_artworks"]
 
     T1 -->|"FTS keyword search"| DB["Iconclass DB"]
     T1 -->|"semantic query"| EMB["EmbeddingModel<br/>(EmbeddingGemma 2, 768d)"]

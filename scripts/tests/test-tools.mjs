@@ -54,12 +54,12 @@ const tools = await client.listTools();
 const toolNames = tools.tools.map(t => t.name).sort();
 
 assertEq(toolNames.length, 6, `6 tools registered`);
-assert(toolNames.includes("search"), "search tool present");
-assert(toolNames.includes("browse"), "browse tool present");
-assert(toolNames.includes("resolve"), "resolve tool present");
-assert(toolNames.includes("expand_keys"), "expand_keys tool present");
-assert(toolNames.includes("search_prefix"), "search_prefix tool present");
-assert(toolNames.includes("find_artworks"), "find_artworks tool present");
+assert(toolNames.includes("iconclass_search"), "iconclass_search tool present");
+assert(toolNames.includes("iconclass_browse_hierarchy"), "iconclass_browse_hierarchy tool present");
+assert(toolNames.includes("iconclass_lookup_notations"), "iconclass_lookup_notations tool present");
+assert(toolNames.includes("iconclass_list_key_variants"), "iconclass_list_key_variants tool present");
+assert(toolNames.includes("iconclass_list_subtree"), "iconclass_list_subtree tool present");
+assert(toolNames.includes("iconclass_count_artworks"), "iconclass_count_artworks tool present");
 
 // Verify all tools have outputSchema (structuredContent enabled)
 for (const tool of tools.tools) {
@@ -77,7 +77,7 @@ for (const tool of tools.tools) {
 section("2. search — FTS mode");
 
 const r2 = await client.callTool({
-  name: "search",
+  name: "iconclass_search",
   arguments: { query: "crucifixion", maxResults: 5 },
 });
 
@@ -93,7 +93,7 @@ assert(Array.isArray(s2.collections), "collections array present");
 
 // Pagination
 const r2b = await client.callTool({
-  name: "search",
+  name: "iconclass_search",
   arguments: { query: "crucifixion", maxResults: 3, offset: 3 },
 });
 const s2b = sc(r2b);
@@ -102,7 +102,7 @@ assert(s2b.results[0].notation !== s2.results[0].notation, "pagination: differen
 
 // Collection filter
 const r2c = await client.callTool({
-  name: "search",
+  name: "iconclass_search",
   arguments: { query: "crucifixion", collectionId: "rijksmuseum", maxResults: 5 },
 });
 const s2c = sc(r2c);
@@ -114,7 +114,7 @@ for (const entry of s2c.results) {
 // parentNotation scope should be pushed into the FTS statements, while still
 // returning only subtree results through the public tool contract.
 const r2scope = await client.callTool({
-  name: "search",
+  name: "iconclass_search",
   arguments: { query: "Jerome", parentNotation: "11H", maxResults: 25 },
 });
 const s2scope = sc(r2scope);
@@ -123,7 +123,7 @@ assert(s2scope.results.every(r => r.notation.startsWith("11H")), "parentNotation
 
 // No match
 const r2d = await client.callTool({
-  name: "search",
+  name: "iconclass_search",
   arguments: { query: "xyznonexistent12345" },
 });
 const s2d = sc(r2d);
@@ -131,7 +131,7 @@ assertEq(s2d.totalResults, 0, "nonexistent query returns 0");
 
 // Real-volume variant flooding: all 418 variants of 25FF412 share its label, so on
 // BM25 alone they outrank 11I62(ANANIAS), whose label lists salamander as an attribute.
-const r2sal = await client.callTool({ name: "search", arguments: { query: "salamander", maxResults: 10 } });
+const r2sal = await client.callTool({ name: "iconclass_search", arguments: { query: "salamander", maxResults: 10 } });
 if (assert(!r2sal.isError, "salamander: no error")) {
   const s = sc(r2sal);
   assertEq(s.totalResults, 426, "salamander: 426 rows");
@@ -141,15 +141,15 @@ if (assert(!r2sal.isError, "salamander: no error")) {
 }
 // A variant that matched on its key, not via its base, keeps its BM25 place:
 // 25F(+46) "animals (+ sleeping animal(s))" ranked 57th when every variant was demoted.
-const r2slp = await client.callTool({ name: "search", arguments: { query: "sleeping", maxResults: 10 } });
+const r2slp = await client.callTool({ name: "iconclass_search", arguments: { query: "sleeping", maxResults: 10 } });
 if (assert(!r2slp.isError, "sleeping: no error")) {
   const top = sc(r2slp).results.map(r => r.notation);
   assert(top.includes("25F(+46)"), `sleeping: 25F(+46) in the top 10 (got ${top.join(" ")})`);
 }
 
 // A control character must never reach FTS5 as syntax; NUL acts as a word break.
-const r2nul = await client.callTool({ name: "search", arguments: { query: "angel\u0000trumpet", maxResults: 50 } });
-const r2sp = await client.callTool({ name: "search", arguments: { query: "angel trumpet", maxResults: 50 } });
+const r2nul = await client.callTool({ name: "iconclass_search", arguments: { query: "angel\u0000trumpet", maxResults: 50 } });
+const r2sp = await client.callTool({ name: "iconclass_search", arguments: { query: "angel trumpet", maxResults: 50 } });
 if (assert(!r2nul.isError, `NUL in query is not an error (got: ${txt(r2nul).slice(0, 80)})`))
   assertEq(sc(r2nul).totalResults, sc(r2sp).totalResults, "NUL-separated query finds what the space-separated one does");
 
@@ -160,7 +160,7 @@ if (assert(!r2nul.isError, `NUL in query is not an error (got: ${txt(r2nul).slic
 section("3. search — semantic mode");
 
 const r3 = await client.callTool({
-  name: "search",
+  name: "iconclass_search",
   arguments: { semanticQuery: "domestic animals", maxResults: 5 },
 });
 
@@ -175,7 +175,7 @@ if (assert(!r3.isError, `semantic search available (got: ${txt(r3).slice(0, 80)}
 
   // onlyWithArtworks filter
   const r3b = await client.callTool({
-    name: "search",
+    name: "iconclass_search",
     arguments: { semanticQuery: "domestic animals", maxResults: 5, onlyWithArtworks: true },
   });
   if (assert(!r3b.isError, "onlyWithArtworks: no error")) {
@@ -188,7 +188,7 @@ if (assert(!r3.isError, `semantic search available (got: ${txt(r3).slice(0, 80)}
 
   // Pagination: offset should return different results
   const r3p = await client.callTool({
-    name: "search",
+    name: "iconclass_search",
     arguments: { semanticQuery: "domestic animals", maxResults: 3, offset: 3 },
   });
   if (assert(!r3p.isError, "semantic pagination: no error")) {
@@ -207,7 +207,7 @@ if (assert(!r3.isError, `semantic search available (got: ${txt(r3).slice(0, 80)}
 section("4. browse");
 
 const r4 = await client.callTool({
-  name: "browse",
+  name: "iconclass_browse_hierarchy",
   arguments: { notation: "73D" },
 });
 
@@ -225,7 +225,7 @@ assertEq(s4.subtree[8].notation, "73D9", "last child is 73D9");
 
 // Browse with includeKeys (default page size 25)
 const r4b = await client.callTool({
-  name: "browse",
+  name: "iconclass_browse_hierarchy",
   arguments: { notation: "25F23", includeKeys: true },
 });
 const s4b = sc(r4b);
@@ -236,7 +236,7 @@ assert(s4b.keyVariants[0].isKeyExpanded === true, "key variants marked as key-ex
 
 // Browse with includeKeys + pagination
 const r4b2 = await client.callTool({
-  name: "browse",
+  name: "iconclass_browse_hierarchy",
   arguments: { notation: "25F23", includeKeys: true, maxKeyVariants: 5, keyOffset: 10 },
 });
 const s4b2 = sc(r4b2);
@@ -245,7 +245,7 @@ assert(s4b2.keyVariants[0].notation !== s4b.keyVariants[0].notation, "keyOffset 
 
 // Subtree cap: 11H(...) has 182 named saints, each with children, so depth 2 overflows 120 entries.
 const CAP_NOTE = "Subtree capped at 120 entries — browse a child notation or lower depth to see the rest.";
-const r4cap = await client.callTool({ name: "browse", arguments: { notation: "11H(...)", depth: 2 } });
+const r4cap = await client.callTool({ name: "iconclass_browse_hierarchy", arguments: { notation: "11H(...)", depth: 2 } });
 if (assert(!r4cap.isError, "browse 11H(...) depth 2: no error")) {
   assertEq(sc(r4cap).subtree.length, 120, "subtree stops at 120 entries");
   assertEq(sc(r4cap).subtreeCapped, true, "subtreeCapped is set when the cap stops expansion");
@@ -254,7 +254,7 @@ if (assert(!r4cap.isError, "browse 11H(...) depth 2: no error")) {
 // childOffset pages the 182 saints 25 at a time (the fixture has no branch wider than 25).
 // A parent's "showing N" must count the children actually listed under it: the
 // 120-entry cap stops 11H's depth-3 expansion short of the 25-per-parent cap.
-const r4shown = await client.callTool({ name: "browse", arguments: { notation: "11H", depth: 3 } });
+const r4shown = await client.callTool({ name: "iconclass_browse_hierarchy", arguments: { notation: "11H", depth: 3 } });
 if (assert(!r4shown.isError, "browse 11H depth 3: no error")) {
   const childLines = r4shown.content[0].text.split("\n").filter((l) => /^ +\S/.test(l));
   const indent = (l) => l.length - l.trimStart().length;
@@ -275,25 +275,25 @@ if (assert(!r4shown.isError, "browse 11H depth 3: no error")) {
 
 // 73D6 matches "crucifixion" in label and keyword. Ranked on the better of the two
 // alone, the 368 notations tying on the exact keyword put it 12th.
-const r4cru = await client.callTool({ name: "search", arguments: { query: "crucifixion", maxResults: 5 } });
+const r4cru = await client.callTool({ name: "iconclass_search", arguments: { query: "crucifixion", maxResults: 5 } });
 if (assert(!r4cru.isError, "search crucifixion: no error")) {
   assert(sc(r4cru).results.slice(0, 3).some((r) => r.notation === "73D6"), `73D6 ranks in the top 3 for "crucifixion" (got: ${sc(r4cru).results.map((r) => r.notation).join(" ")})`);
 }
 
-const r4page = await client.callTool({ name: "browse", arguments: { notation: "11H(...)", childOffset: 25 } });
+const r4page = await client.callTool({ name: "iconclass_browse_hierarchy", arguments: { notation: "11H(...)", childOffset: 25 } });
 if (assert(!r4page.isError, "browse 11H(...) childOffset 25: no error")) {
   const L = txt(r4page).split("\n");
   assert(L.includes("Children (26–50 of 182, 25 total entries):"), "second page header gives the range");
   assertEq(L.at(-1), "More children: pass childOffset 50.", "the text ends with the next offset");
 }
-const r4last = await client.callTool({ name: "browse", arguments: { notation: "11H(...)", childOffset: 175 } });
+const r4last = await client.callTool({ name: "iconclass_browse_hierarchy", arguments: { notation: "11H(...)", childOffset: 175 } });
 if (assert(!r4last.isError, "browse 11H(...) childOffset 175: no error")) {
   assertEq(sc(r4last).subtree.at(-1)?.notation, "11H(ZENOBIUS)", "the last page reaches the last saint");
   assert(!txt(r4last).includes("More children"), "no 'more' hint on the last page");
 }
-// search_prefix baseOnly: 11H( is 90,464 rows, 6,030 of them base or named notations.
-const r4bo = await client.callTool({ name: "search_prefix", arguments: { notation: "11H(", baseOnly: true, maxResults: 1 } });
-if (assert(!r4bo.isError, "search_prefix 11H( baseOnly: no error")) {
+// iconclass_list_subtree baseOnly: 11H( is 90,464 rows, 6,030 of them base or named notations.
+const r4bo = await client.callTool({ name: "iconclass_list_subtree", arguments: { notation: "11H(", baseOnly: true, maxResults: 1 } });
+if (assert(!r4bo.isError, "iconclass_list_subtree 11H( baseOnly: no error")) {
   assertEq(sc(r4bo).totalResults, 6030, "baseOnly counts the 6,030 non-variant notations");
   assertEq(txt(r4bo).split("\n").at(-1), "(Large subtree — narrow the prefix)", "a large baseOnly result still says to narrow");
 }
@@ -302,7 +302,7 @@ const seen25G4 = [];
 const headers25G4 = [];
 let co25G4 = 0;
 for (let page = 0; page < 5 && co25G4 !== null; page++) {
-  const r = await client.callTool({ name: "browse", arguments: { notation: "25G4(...)", childOffset: co25G4 } });
+  const r = await client.callTool({ name: "iconclass_browse_hierarchy", arguments: { notation: "25G4(...)", childOffset: co25G4 } });
   if (!assert(!r.isError, `browse 25G4(...) childOffset ${co25G4}: no error`)) break;
   seen25G4.push(...sc(r).subtree.map((c) => c.notation));
   const L = txt(r).split("\n");
@@ -317,18 +317,18 @@ eqList(headers25G4, [
 assertEq(seen25G4.length, 49, "following the hints shows all 49 children");
 assertEq(new Set(seen25G4).size, seen25G4.length, "no child is shown twice across pages");
 // A key-expanded notation's children are its sub-keys only, never its base's children.
-const r4leaf = await client.callTool({ name: "browse", arguments: { notation: "11H(+0)" } });
+const r4leaf = await client.callTool({ name: "iconclass_browse_hierarchy", arguments: { notation: "11H(+0)" } });
 if (assert(!r4leaf.isError, "browse 11H(+0): no error")) {
   eqList(sc(r4leaf).entry.children, [], "a keyed leaf doesn't inherit its base's children");
 }
-const r4keyed = await client.callTool({ name: "browse", arguments: { notation: "25F23(+1)" } });
+const r4keyed = await client.callTool({ name: "iconclass_browse_hierarchy", arguments: { notation: "25F23(+1)" } });
 if (assert(!r4keyed.isError, "browse 25F23(+1): no error")) {
   eqList(sc(r4keyed).entry.children, ["25F23(+11)", "25F23(+12)", "25F23(+13)", "25F23(+14)", "25F23(+15)"],
     "a keyed parent lists its sub-keys");
 }
 // Dump-only languages compose a named variant's label from its named base, not the stripped
 // code: 11H(JOHN) has no Dutch label, so nl falls back to English.
-const r4nl = await client.callTool({ name: "resolve", arguments: { notation: ["11H(JOHN)(+3)"], lang: "nl" } });
+const r4nl = await client.callTool({ name: "iconclass_lookup_notations", arguments: { notation: ["11H(JOHN)(+3)"], lang: "nl" } });
 if (assert(!r4nl.isError, "resolve 11H(JOHN)(+3) nl: no error")) {
   assertEq(sc(r4nl).notations[0]?.text,
     "the apostle John the Evangelist; possible attributes: book, cauldron, chalice with snake, eagle, palm, scroll (+ angel(s))",
@@ -336,7 +336,7 @@ if (assert(!r4nl.isError, "resolve 11H(JOHN)(+3) nl: no error")) {
 }
 // A dump-only language without the key's text has no label for the variant (the base text
 // alone would read as the base), so fi falls back to English; one with it composes both.
-const r4fi = await client.callTool({ name: "resolve", arguments: { notation: ["25F23(+46)", "11(+1)"], lang: "fi" } });
+const r4fi = await client.callTool({ name: "iconclass_lookup_notations", arguments: { notation: ["25F23(+46)", "11(+1)"], lang: "fi" } });
 if (assert(!r4fi.isError, "resolve 25F23(+46), 11(+1) fi: no error")) {
   eqList(sc(r4fi).notations.map((e) => e.text), [
     "beasts of prey, predatory animals (+ sleeping animal(s))",
@@ -344,7 +344,7 @@ if (assert(!r4fi.isError, "resolve 25F23(+46), 11(+1) fi: no error")) {
   ], "a keyed label names its key: English fallback without fi key text, fi with it");
 }
 // 25F depth 2 is 74 entries (incl. the 25F6(...) and 25F8(...) templates): under the cap, so no flag and no note.
-const r4nocap = await client.callTool({ name: "browse", arguments: { notation: "25F", depth: 2 } });
+const r4nocap = await client.callTool({ name: "iconclass_browse_hierarchy", arguments: { notation: "25F", depth: 2 } });
 if (assert(!r4nocap.isError, "browse 25F depth 2: no error")) {
   assertEq(sc(r4nocap).subtree.length, 74, "25F depth 2 is complete at 74 entries");
   assertEq(sc(r4nocap).subtreeCapped, false, "subtreeCapped is false under the cap");
@@ -352,7 +352,7 @@ if (assert(!r4nocap.isError, "browse 25F depth 2: no error")) {
 }
 // Name templates are children: without them 11H never reaches the male saints and 83 looks like a leaf.
 for (const [n, kids] of [["11H", ["11H(...)", "11HH"]], ["83", ["83(...)"]]]) {
-  const r = await client.callTool({ name: "browse", arguments: { notation: n } });
+  const r = await client.callTool({ name: "iconclass_browse_hierarchy", arguments: { notation: n } });
   if (assert(!r.isError, `browse ${n}: no error`))
     assertEq(JSON.stringify(sc(r).subtree.map((c) => c.notation)), JSON.stringify(kids), `browse ${n} lists its name template`);
 }
@@ -366,7 +366,7 @@ section("5. resolve");
 
 // Single notation
 const r5 = await client.callTool({
-  name: "resolve",
+  name: "iconclass_lookup_notations",
   arguments: { notation: "73D6" },
 });
 assert(!r5.isError, "no error");
@@ -379,7 +379,7 @@ assertEq(s5.notFound.length, 0, "notFound empty when all resolved");
 
 // Batch resolve
 const r5b = await client.callTool({
-  name: "resolve",
+  name: "iconclass_lookup_notations",
   arguments: { notation: ["73D6", "31A33", "25F23(+46)", "NONEXISTENT"] },
 });
 const s5b = sc(r5b);
@@ -398,13 +398,13 @@ assert(
 
 
 // ══════════════════════════════════════════════════════════════════
-//  6. expand_keys
+//  6. iconclass_list_key_variants
 // ══════════════════════════════════════════════════════════════════
 
-section("6. expand_keys");
+section("6. iconclass_list_key_variants");
 
 const r6 = await client.callTool({
-  name: "expand_keys",
+  name: "iconclass_list_key_variants",
   arguments: { notation: "25F23" },
 });
 
@@ -417,11 +417,11 @@ assert(s6.totalKeyVariants > 100, `totalKeyVariants > 100 (got ${s6.totalKeyVari
 
 // Pagination
 const r6p = await client.callTool({
-  name: "expand_keys",
+  name: "iconclass_list_key_variants",
   arguments: { notation: "25F23", maxResults: 5, offset: 50 },
 });
 const s6p = sc(r6p);
-assertEq(s6p.keyVariants.length, 5, "expand_keys page size respected");
+assertEq(s6p.keyVariants.length, 5, "iconclass_list_key_variants page size respected");
 assert(s6p.keyVariants[0].notation !== s6.keyVariants[0].notation, "offset produces different first variant");
 assertEq(s6p.totalKeyVariants, s6.totalKeyVariants, "totalKeyVariants consistent across pages");
 
@@ -436,13 +436,13 @@ assert(first.text.includes("(+"), "composed text includes key portion");
 
 
 // ══════════════════════════════════════════════════════════════════
-//  7. search_prefix
+//  7. iconclass_list_subtree
 // ══════════════════════════════════════════════════════════════════
 
-section("7. search_prefix");
+section("7. iconclass_list_subtree");
 
 const r7 = await client.callTool({
-  name: "search_prefix",
+  name: "iconclass_list_subtree",
   arguments: { notation: "73D8", maxResults: 10 },
 });
 
@@ -455,7 +455,7 @@ assertEq(s7.results[0].notation, "73D8", "first is the prefix itself");
 
 // With collection filter
 const r7b = await client.callTool({
-  name: "search_prefix",
+  name: "iconclass_list_subtree",
   arguments: { notation: "73D8", collectionId: "rijksmuseum", maxResults: 10 },
 });
 const s7b = sc(r7b);
@@ -466,7 +466,7 @@ for (const entry of s7b.results) {
 
 // Broad prefix
 const r7c = await client.callTool({
-  name: "search_prefix",
+  name: "iconclass_list_subtree",
   arguments: { notation: "7", maxResults: 5 },
 });
 const s7c = sc(r7c);
@@ -475,7 +475,7 @@ assert(s7c.totalResults >= 5, `broad prefix totalResults >= maxResults (got ${s7
 
 // Notation punctuation (., :, -, spaces) is part of the prefix, not noise.
 const r7d = await client.callTool({
-  name: "search_prefix",
+  name: "iconclass_list_subtree",
   arguments: { notation: "12A27(Deut. 21:22-23)", maxResults: 10 },
 });
 const s7d = sc(r7d);
@@ -495,7 +495,7 @@ assert(
 section("8. Language support");
 
 const r8de = await client.callTool({
-  name: "browse",
+  name: "iconclass_browse_hierarchy",
   arguments: { notation: "73D6", lang: "de" },
 });
 const s8de = sc(r8de);
@@ -503,7 +503,7 @@ assert(s8de.entry.text !== "the crucifixion of Christ", "German text differs fro
 assert(s8de.entry.text.length > 0, `German text present: "${s8de.entry.text.slice(0, 50)}"`);
 
 const r8fr = await client.callTool({
-  name: "browse",
+  name: "iconclass_browse_hierarchy",
   arguments: { notation: "73D6", lang: "fr" },
 });
 const s8fr = sc(r8fr);
@@ -512,22 +512,22 @@ assert(s8fr.entry.text.length > 0, `French text present: "${s8fr.entry.text.slic
 
 // An unsupported lang is rejected, not silently coerced to 'en'.
 const rBadLang = await client.callTool({
-  name: "resolve",
+  name: "iconclass_lookup_notations",
   arguments: { notation: "73D6", lang: "xx" },
 });
 assert(rBadLang.isError === true, "invalid lang 'xx' is rejected");
-assert(txt(rBadLang).startsWith("Input validation error: Invalid arguments for tool resolve: lang: Invalid option"),
+assert(txt(rBadLang).startsWith("Input validation error: Invalid arguments for tool iconclass_lookup_notations: lang: Invalid option"),
   `invalid lang error names the lang parameter (got: ${txt(rBadLang).slice(0, 90)})`);
 
 // ══════════════════════════════════════════════════════════════════
-//  9. Regression: search_prefix pagination with collection filter
+//  9. Regression: iconclass_list_subtree pagination with collection filter
 // ══════════════════════════════════════════════════════════════════
 
-section("9. search_prefix pagination with collection filter");
+section("9. iconclass_list_subtree pagination with collection filter");
 
 // Broad prefix "7" with collectionId reports the full filtered count, not the page window.
 const r9a = await client.callTool({
-  name: "search_prefix",
+  name: "iconclass_list_subtree",
   arguments: { notation: "7", collectionId: "rijksmuseum", maxResults: 10 },
 });
 const s9a = sc(r9a);
@@ -536,7 +536,7 @@ assertEq(s9a.results.length, 10, "page returns maxResults items");
 
 // Paginating beyond offset 20 should still return results
 const r9b = await client.callTool({
-  name: "search_prefix",
+  name: "iconclass_list_subtree",
   arguments: { notation: "7", collectionId: "rijksmuseum", maxResults: 10, offset: 20 },
 });
 const s9b = sc(r9b);
@@ -551,7 +551,7 @@ assert(JSON.stringify(ordered) === JSON.stringify(sortedCopy),
 
 // Without collectionId, totalResults should also be accurate
 const r9c = await client.callTool({
-  name: "search_prefix",
+  name: "iconclass_list_subtree",
   arguments: { notation: "7", maxResults: 5 },
 });
 const s9c = sc(r9c);
@@ -564,7 +564,7 @@ assert(s9c.totalResults > 1000, `prefix "7" unfiltered: totalResults large (got 
 section("10. semantic search: collectionId still fills the page");
 
 const r10 = await client.callTool({
-  name: "search",
+  name: "iconclass_search",
   arguments: { semanticQuery: "religious suffering", collectionId: "rijksmuseum", maxResults: 5 },
 });
 assert(!r10.isError, `no error (got: ${txt(r10).slice(0, 80)})`);
@@ -583,7 +583,7 @@ section("11. semantic search: parentNotation fills the page from the subtree");
 // A subtree absent from the global top-k must still fill the page.
 
 const r11sub = await client.callTool({
-  name: "search",
+  name: "iconclass_search",
   arguments: { semanticQuery: "religious suffering", parentNotation: "73D", maxResults: 5 },
 });
 if (assert(!r11sub.isError, `parentNotation 73D: no error (got: ${txt(r11sub).slice(0, 80)})`)) {
@@ -594,7 +594,7 @@ if (assert(!r11sub.isError, `parentNotation 73D: no error (got: ${txt(r11sub).sl
 
   // A broader subtree should also work — "11" (Christian iconography) is large
   const r11broad = await client.callTool({
-    name: "search",
+    name: "iconclass_search",
     arguments: { semanticQuery: "mother and child", parentNotation: "11F", maxResults: 5 },
   });
   if (assert(!r11broad.isError, "parentNotation 11F: no error")) {
@@ -605,7 +605,7 @@ if (assert(!r11sub.isError, `parentNotation 73D: no error (got: ${txt(r11sub).sl
 
   // A narrow subtree (73D64 has 7 base notations) still fills a 5-result page.
   const r11narrow = await client.callTool({
-    name: "search",
+    name: "iconclass_search",
     arguments: { semanticQuery: "angels", parentNotation: "73D64", maxResults: 5 },
   });
   assert(!r11narrow.isError, "narrow parentNotation does not error");
@@ -615,7 +615,7 @@ if (assert(!r11sub.isError, `parentNotation 73D: no error (got: ${txt(r11sub).sl
 
   // parentNotation is case-insensitive, as on the FTS path (SQL LIKE).
   const r11lower = await client.callTool({
-    name: "search",
+    name: "iconclass_search",
     arguments: { semanticQuery: "religious suffering", parentNotation: "73d", maxResults: 5 },
   });
   if (assert(!r11lower.isError, "lowercase parentNotation: no error")) {
@@ -626,7 +626,7 @@ if (assert(!r11sub.isError, `parentNotation 73D: no error (got: ${txt(r11sub).sl
 
 // Cross-lingual: a German query reaches the English-described crucifixion branch.
 const r11de = await client.callTool({
-  name: "search",
+  name: "iconclass_search",
   arguments: { semanticQuery: "Kreuzigung Christi", maxResults: 3 },
 });
 if (assert(!r11de.isError, "German semantic query: no error")) {
@@ -643,7 +643,7 @@ section("12. FTS relevance ranking");
 // Within a coverage tier, results rank by BM25 relevance, not alphabetically:
 // the exact subjects must surface on the first page of a large hit set.
 const r11rel = await client.callTool({
-  name: "search",
+  name: "iconclass_search",
   arguments: { query: "crucifixion", maxResults: 25 },
 });
 const s11rel = sc(r11rel);
@@ -654,7 +654,7 @@ assert(idx73D6 !== -1, `73D6 in top 25 for "crucifixion" (position ${idx73D6 + 1
 
 // Coverage is the primary sort key: results with collection presence precede
 // those without. "unicorn" is pinned because its first page holds both groups.
-const rCov = await client.callTool({ name: "search", arguments: { query: "unicorn", maxResults: 25 } });
+const rCov = await client.callTool({ name: "iconclass_search", arguments: { query: "unicorn", maxResults: 25 } });
 const covFlags = sc(rCov).results.map(r => r.collections.length > 0);
 const firstWithout = covFlags.indexOf(false);
 const lastWith = covFlags.lastIndexOf(true);
@@ -665,7 +665,7 @@ if (assert(firstWithout !== -1 && lastWith !== -1,
 
 // Second query: "Last Supper" should surface 73D24 in the top results
 const r11b = await client.callTool({
-  name: "search",
+  name: "iconclass_search",
   arguments: { query: "Last Supper", maxResults: 10 },
 });
 const s11b = sc(r11b);
@@ -674,7 +674,7 @@ assert(notations11b.includes("73D24"), `73D24 (Last Supper) in top 10 for "Last 
 
 // Third query: "Passion" should surface 73D (Passion of Christ) in top results
 const r11c = await client.callTool({
-  name: "search",
+  name: "iconclass_search",
   arguments: { query: "Passion", maxResults: 10 },
 });
 const s11c = sc(r11c);
@@ -682,17 +682,17 @@ const notations11c = s11c.results.map(r => r.notation);
 assert(notations11c.includes("73D"), `73D (Passion of Christ) in top 10 for "Passion"`);
 
 // ══════════════════════════════════════════════════════════════════
-//  13. Regression: expand_keys rejects key-expanded input (P2)
+//  13. Regression: iconclass_list_key_variants rejects key-expanded input (P2)
 // ══════════════════════════════════════════════════════════════════
 
-section("13. expand_keys input validation");
+section("13. iconclass_list_key_variants input validation");
 
 // Named variants like 73D82(CROSS) are NOT key-expanded — they should be accepted
 const r12b = await client.callTool({
-  name: "expand_keys",
+  name: "iconclass_list_key_variants",
   arguments: { notation: "73D82(CROSS)" },
 });
-assert(r12b.isError !== true, `expand_keys accepts named variant 73D82(CROSS) (got: ${txt(r12b).slice(0, 80)})`);
+assert(r12b.isError !== true, `iconclass_list_key_variants accepts named variant 73D82(CROSS) (got: ${txt(r12b).slice(0, 80)})`);
 assertEq(sc(r12b).baseEntry?.notation, "73D82(CROSS)", "named variant is expanded as its own base");
 
 // ══════════════════════════════════════════════════════════════════
@@ -703,7 +703,7 @@ section("14. totalNotations is non-zero");
 
 // Every tool response includes collections[]. Check that totalNotations > 0.
 const r13a = await client.callTool({
-  name: "search_prefix",
+  name: "iconclass_list_subtree",
   arguments: { notation: "11H", maxResults: 1 },
 });
 const s13a = sc(r13a);
@@ -713,14 +713,14 @@ assert(rij13 !== undefined, "rijksmuseum collection present");
 assert(rij13.totalNotations > 0, `totalNotations > 0 (got ${rij13?.totalNotations})`);
 
 // ══════════════════════════════════════════════════════════════════
-//  15. find_artworks
+//  15. iconclass_count_artworks
 // ══════════════════════════════════════════════════════════════════
 
-section("15. find_artworks");
+section("15. iconclass_count_artworks");
 
 // Single notation — 73D6 (crucifixion, known to be in Rijksmuseum)
 const r14a = await client.callTool({
-  name: "find_artworks",
+  name: "iconclass_count_artworks",
   arguments: { notation: "73D6" },
 });
 assert(!r14a.isError, "no error");
@@ -750,13 +750,13 @@ assert(rijCol14?.searchUrlTemplate === null, "rijksmuseum searchUrlTemplate is n
 
 assert(typeof s14a.notations[0].artResearchUrl === "string"
   && s14a.notations[0].artResearchUrl.startsWith("https://artresearch.net/resource/?uri="),
-  "find_artworks returns an artResearchUrl");
+  "iconclass_count_artworks returns an artResearchUrl");
 assert(s14a.notations[0].artResearchUrl.includes("73D6"),
   "artResearchUrl contains the notation");
 
 // Batch notations — mix of found and not-found
 const r14b = await client.callTool({
-  name: "find_artworks",
+  name: "iconclass_count_artworks",
   arguments: { notation: ["73D6", "25F23(+46)", "NONEXISTENT_ZZZZZ"] },
 });
 const s14b = sc(r14b);
@@ -780,10 +780,10 @@ section("16. FTS phrase→terms auto-fallback");
 //   texts_fts    MATCH '"angel" AND "trumpet"' -> 38   (fallback finds these)
 // If a future corpus gives either ordering a phrase hit, re-pin the fixture.
 const r16a = await client.callTool({
-  name: "search", arguments: { query: "angel trumpet", maxResults: 50 },
+  name: "iconclass_search", arguments: { query: "angel trumpet", maxResults: 50 },
 });
 const r16b = await client.callTool({
-  name: "search", arguments: { query: "trumpet angel", maxResults: 50 },
+  name: "iconclass_search", arguments: { query: "trumpet angel", maxResults: 50 },
 });
 assert(!r16a.isError && !r16b.isError, "fallback queries: no error");
 const t16a = sc(r16a).totalResults, t16b = sc(r16b).totalResults;
@@ -796,7 +796,7 @@ assertEq(t16b, t16a,
 // Single-word queries must NOT use the fallback (escapeFts5Terms returns null
 // for <2 words) — a one-word miss stays a clean zero, not an error.
 const r16c = await client.callTool({
-  name: "search", arguments: { query: "zzzqqxnonsenseword" },
+  name: "iconclass_search", arguments: { query: "zzzqqxnonsenseword" },
 });
 assert(!r16c.isError, "single-word miss: no error");
 assertEq(sc(r16c).totalResults, 0, "single-word miss returns 0 (no fallback)");
@@ -816,7 +816,7 @@ const SUB = "41";
 // filtered calls below can fill is the prefix-filtered KNN branch actually
 // searching within SUB (a global+post-filter regression would return 0).
 const r17ctl = await client.callTool({
-  name: "search", arguments: { semanticQuery: Q17, maxResults: 25 },
+  name: "iconclass_search", arguments: { semanticQuery: Q17, maxResults: 25 },
 });
 if (assert(!r17ctl.isError, `control call: no error (got: ${txt(r17ctl).slice(0, 80)})`)) {
   const ctlInSub = sc(r17ctl).results.filter(e => e.notation.startsWith(SUB)).length;
@@ -827,7 +827,7 @@ if (assert(!r17ctl.isError, `control call: no error (got: ${txt(r17ctl).slice(0,
   // branch (overfetch ×5). Because the control proved the global neighbourhood has
   // no SUB content, filling the page here can ONLY come from the prefix branch.
   const r17pre = await client.callTool({
-    name: "search", arguments: { semanticQuery: Q17, parentNotation: SUB, maxResults: 5 },
+    name: "iconclass_search", arguments: { semanticQuery: Q17, parentNotation: SUB, maxResults: 5 },
   });
   assert(!r17pre.isError, "prefix-filtered semantic: no error");
   const s17pre = sc(r17pre);
@@ -839,7 +839,7 @@ if (assert(!r17ctl.isError, `control call: no error (got: ${txt(r17ctl).slice(0,
   // COMBINED: parentNotation + collectionId. Same prefix-filtered KNN branch (×5)
   // AND the collection post-filter. Every result must satisfy BOTH constraints.
   const r17 = await client.callTool({
-    name: "search",
+    name: "iconclass_search",
     arguments: { semanticQuery: Q17, parentNotation: SUB, collectionId: "rijksmuseum", maxResults: 5 },
   });
   assert(!r17.isError, "combined semantic filters: no error");
@@ -868,7 +868,7 @@ const http = await bootHttpServer({ port: process.env.TEST_PORT ?? "31339" });
 try {
   const httpClient = new Client({ name: "test-tools-http", version: "0.1" });
   await httpClient.connect(new StreamableHTTPClientTransport(new URL(http.url)));
-  const r18 = await httpClient.callTool({ name: "search", arguments: { semanticQuery: "ships on a stormy sea", maxResults: 3 } });
+  const r18 = await httpClient.callTool({ name: "iconclass_search", arguments: { semanticQuery: "ships on a stormy sea", maxResults: 3 } });
   if (assert(!r18.isError, `semantic search over HTTP: no error (got: ${txt(r18).slice(0, 80)})`))
     assertEq(sc(r18).results.length, 3, "semantic search over HTTP fills the page");
   await httpClient.close();
@@ -886,11 +886,11 @@ const lazy = await bootHttpServer({ port: process.env.TEST_PORT_LAZY ?? "31340",
 try {
   const lazyClient = new Client({ name: "test-tools-http-lazy", version: "0.1" });
   await lazyClient.connect(new StreamableHTTPClientTransport(new URL(lazy.url)));
-  const kw = await lazyClient.callTool({ name: "search", arguments: { query: "ship", maxResults: 1 } });
+  const kw = await lazyClient.callTool({ name: "iconclass_search", arguments: { query: "ship", maxResults: 1 } });
   assert(!kw.isError, `lazy HTTP: keyword search works (got: ${txt(kw).slice(0, 80)})`);
   await new Promise((r) => setTimeout(r, 8000));
   assert(!lazy.stderr().includes(MODEL_LOADED), "lazy HTTP: no model load after handshake + keyword call");
-  const sem = await lazyClient.callTool({ name: "search", arguments: { semanticQuery: "ships on a stormy sea", maxResults: 3 } });
+  const sem = await lazyClient.callTool({ name: "iconclass_search", arguments: { semanticQuery: "ships on a stormy sea", maxResults: 3 } });
   if (assert(!sem.isError, `lazy HTTP: semantic search loads the model on demand (got: ${txt(sem).slice(0, 80)})`))
     assertEq(sc(sem).results.length, 3, "lazy HTTP: semantic search fills the page");
   assert(lazy.stderr().includes(MODEL_LOADED), "lazy HTTP: the semantic call loaded the model");

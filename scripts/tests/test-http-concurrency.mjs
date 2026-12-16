@@ -66,7 +66,7 @@ async function runSessionAt(url, i) {
   const client = new Client({ name: `concurrent-${i}`, version: "0.1" });
   await client.connect(transport);
   const r = await client.callTool({
-    name: "resolve",
+    name: "iconclass_lookup_notations",
     arguments: { notation: ["73D6"], lang: "en" },
   });
   await client.close();

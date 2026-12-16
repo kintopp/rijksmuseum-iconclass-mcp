@@ -126,7 +126,7 @@ notation: "25F"   → all animal notations
 Given one or more notations, check which collections have artworks tagged with those notations. Returns per-collection artwork counts and link-out URLs where available. Each count is dated and belongs to one collection; counts from different collections are never added up. An empty `collections` array means no loaded collection has artworks for that notation — try a parent or sibling notation instead.
 
 ```
-notation: "73B57"  → Rijksmuseum, Amsterdam: 432 artworks (as of 2026-06-13)
+notation: "73B57"  → Rijksmuseum, Amsterdam: 432 artworks (as of 2026-05-02)
 notation: ["73D6", "92D192134"]  → batch lookup with counts
 ```
 

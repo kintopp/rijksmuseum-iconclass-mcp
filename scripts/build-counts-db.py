@@ -11,12 +11,15 @@ Usage:
 
 CSV format: notation,count (with optional header row)
 Collection ID and label are derived from the filename (e.g. "rijksmuseum-counts.csv" → "rijksmuseum").
+Each CSV needs a <name>.as-of file beside it holding the date of the source data
+(YYYY-MM-DD), stored as counts_as_of; export-collection-counts.py writes it.
 """
 
 import argparse
 import csv
 import json
 import os
+import re
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -31,6 +34,18 @@ COLLECTION_META: dict[str, tuple[str, str | None]] = {
 def collection_id_of(csv_path: str) -> str:
     basename = os.path.basename(csv_path)
     return basename.replace("-counts.csv", "").replace("_counts.csv", "").replace(".csv", "")
+
+
+def read_as_of(csv_path: str) -> str:
+    # Not the build date: counts_as_of tells users how old the counts are.
+    path = re.sub(r"\.csv$", "", csv_path) + ".as-of"
+    if not os.path.exists(path):
+        sys.exit(f"Error: {path} not found; write the source data's date (YYYY-MM-DD) into it")
+    with open(path, encoding="utf-8") as f:
+        value = f.read().strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        sys.exit(f"Error: {path} must hold one date as YYYY-MM-DD, not {value!r}")
+    return value
 
 
 def read_counts(csv_path: str, collection_id: str) -> list[tuple[str, str, int]]:
@@ -55,7 +70,7 @@ def read_counts(csv_path: str, collection_id: str) -> list[tuple[str, str, int]]
 def build_counts_db(output_path: str, count_csvs: list[str], release_tag: str = "dev"):
     # A missing, merged or empty collection still builds a valid-looking
     # sidecar that the server loads without complaint.
-    collections: dict[str, tuple[str, list[tuple[str, str, int]]]] = {}
+    collections: dict[str, tuple[str, str, list[tuple[str, str, int]]]] = {}
     for csv_path in count_csvs:
         if not os.path.exists(csv_path):
             sys.exit(f"Error: {csv_path} not found")
@@ -65,7 +80,7 @@ def build_counts_db(output_path: str, count_csvs: list[str], release_tag: str = 
         rows = read_counts(csv_path, cid)
         if not rows:
             sys.exit(f"Error: {csv_path} has no positive counts")
-        collections[cid] = (csv_path, rows)
+        collections[cid] = (csv_path, read_as_of(csv_path), rows)
 
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     # Build beside the target and swap in on success, so a failed build keeps
@@ -105,7 +120,7 @@ def build_counts_db(output_path: str, count_csvs: list[str], release_tag: str = 
     total_collections = 0
     total_notation_counts = 0
 
-    for collection_id, (csv_path, rows) in collections.items():
+    for collection_id, (csv_path, as_of, rows) in collections.items():
         meta = COLLECTION_META.get(collection_id)
         label = meta[0] if meta else collection_id.replace("-", " ").replace("_", " ").title()
         url_template = meta[1] if meta else None
@@ -120,12 +135,12 @@ def build_counts_db(output_path: str, count_csvs: list[str], release_tag: str = 
         total_notations = len(rows)
         conn.execute(
             "INSERT OR REPLACE INTO collection_info VALUES (?, ?, ?, ?, ?)",
-            (collection_id, label, datetime.now(timezone.utc).strftime("%Y-%m-%d"), total_notations, url_template),
+            (collection_id, label, as_of, total_notations, url_template),
         )
 
         total_collections += 1
         total_notation_counts += len(rows)
-        print(f"  Loaded {len(rows):,} notation counts for '{collection_id}'")
+        print(f"  Loaded {len(rows):,} notation counts for '{collection_id}' (as of {as_of})")
 
     # Queries filter by notation, not collection_id — add a notation-first index
     conn.execute("CREATE INDEX idx_counts_notation ON collection_counts(notation, collection_id)")

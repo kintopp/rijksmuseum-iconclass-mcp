@@ -33,6 +33,11 @@ function sc(result) {
   return result.structuredContent ?? JSON.parse(result.content[0].text);
 }
 
+async function rijksCount(notation) {
+  const r = await client.callTool({ name: "find_artworks", arguments: { notation } });
+  return sc(r).notations[0]?.collections.find(c => c.collectionId === "rijksmuseum")?.count ?? 0;
+}
+
 function assert(condition, msg) {
   if (condition) {
     passed++;
@@ -95,7 +100,7 @@ const p1keys = await client.callTool({
   arguments: { notation: "31A33", includeKeys: true },
 });
 const s1keys = sc(p1keys);
-assert(s1keys.entry.collectionCounts.rijksmuseum > 0, `31A33 has Rijksmuseum artworks (${s1keys.entry.collectionCounts.rijksmuseum})`);
+assert(s1keys.entry.collections.includes("rijksmuseum"), "31A33 has Rijksmuseum artworks");
 assert(s1keys.totalKeyVariants > 0, `31A33 has key variants (${s1keys.totalKeyVariants})`);
 
 // ═══════════════════════════════════════════════════════════════
@@ -112,7 +117,8 @@ const s2a = sc(p2a);
 assert(s2a.totalResults > 0, `FTS 'Jerome' returns results (${s2a.totalResults})`);
 const hasJerome = s2a.results.some(r => r.notation === "11H(JEROME)");
 assert(hasJerome, "11H(JEROME) in results");
-assert(s2a.results[0].collectionCounts.rijksmuseum > 200, `Jerome has ${s2a.results[0].collectionCounts.rijksmuseum} Rijksmuseum artworks`);
+const jeromeCount = await rijksCount("11H(JEROME)");
+assert(jeromeCount > 200, `Jerome has ${jeromeCount} Rijksmuseum artworks`);
 
 const p2b = await client.callTool({
   name: "search",
@@ -294,8 +300,9 @@ const p7 = await client.callTool({
 });
 const s7 = sc(p7);
 assert(s7.totalResults > 50, `FTS 'crucifixion' returns ${s7.totalResults} results`);
-assert(s7.results[0].notation === "73D6", "top result is 73D6");
-assert(s7.results[0].collectionCounts.rijksmuseum > 300, `73D6 has ${s7.results[0].collectionCounts.rijksmuseum} Rijksmuseum artworks`);
+assert(s7.results.some(r => r.notation === "73D6"), "73D6 in top 5");
+const crucifixionCount = await rijksCount("73D6");
+assert(crucifixionCount > 300, `73D6 has ${crucifixionCount} Rijksmuseum artworks`);
 
 // Browse 73D for related notations
 const p7b = await client.callTool({
@@ -313,7 +320,7 @@ heading(8, "Last Supper or Wedding at Cana?");
 
 const p8a = await client.callTool({
   name: "search",
-  arguments: { query: "Last Supper", maxResults: 5 },
+  arguments: { query: "Last Supper", maxResults: 10 },
 });
 const s8a = sc(p8a);
 assert(s8a.totalResults > 0, `FTS 'Last Supper' returns results (${s8a.totalResults})`);

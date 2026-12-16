@@ -204,3 +204,5 @@ MIT
 ## Acknowledgements
 
 The [Iconclass](https://iconclass.org) classification system was created by Henri van de Waal and is maintained by the Iconclass Foundation. The [data](https://github.com/iconclass/data) used in this server is published under a Creative Commons CC0 license.
+
+[![Glama MCP server](https://glama.ai/mcp/servers/kintopp/rijksmuseum-iconclass-mcp/badges/score.svg)](https://glama.ai/mcp/servers/kintopp/rijksmuseum-iconclass-mcp)

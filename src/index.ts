@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
+import { McpServer, createMcpHandler, type McpServerOptions } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import express from "express";
 import cors from "cors";
@@ -166,11 +166,28 @@ function logInitialize(mcp: McpServer): McpServer {
 
 // ─── Create a configured McpServer ──────────────────────────────────
 
+// Cache hints (SEP-2549), read only on the 2026-07-28 wire. The tool list and
+// instructions are fixed for the process lifetime (the DB opens before the server
+// answers), so they change only on deploy. Keep the TTL at an hour or less: every
+// inputSchema is strict, so a client holding a pre-deploy tools/list gets hard
+// errors until it expires. A degraded boot sends no hint (see createServer).
+const DEPLOY_STABLE_CACHE_HINT = { ttlMs: 60 * 60 * 1000, cacheScope: "public" } as const;
+const CACHE_HINTS: McpServerOptions["cacheHints"] = {
+  "server/discover": DEPLOY_STABLE_CACHE_HINT,
+  "tools/list": DEPLOY_STABLE_CACHE_HINT,
+};
+
 function createServer(): McpServer {
+  // Without the DB no tools register, and without embeddings `search` is listed with
+  // semantic mode marked unavailable. A fixed redeploy must reach clients at once.
+  const healthy = !!(iconclassDb?.available && iconclassDb.embeddingsAvailable);
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
     {
-      capabilities: { tools: {} },
+      // listChanged explicitly false: the SDK fills a missing value with true, and
+      // this stateless server never sends notifications/tools/list_changed.
+      capabilities: { tools: { listChanged: false } },
+      cacheHints: healthy ? CACHE_HINTS : undefined,
       instructions:
         "Iconclass subject classification explorer — a hierarchical taxonomy for art subjects " +
         "covering 1.3 million notations across 13 languages.\n\n" +

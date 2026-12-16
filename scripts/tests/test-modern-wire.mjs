@@ -23,10 +23,19 @@
  * the log, a modern request also emitting an `initialize` line, or a legacy
  * initialize logged twice or not at all.
  *
+ * Cache hints (SEP-2549, read only by the 2026-07-28 codec): server/discover and
+ * tools/list carry a one-hour public hint on a healthy boot (section 9: the
+ * fixture plus an empty embeddings table, so semantic search registers). Failure
+ * modes: no hint (SDK default ttlMs 0 / private) on a healthy boot, a hint on a
+ * degraded boot (sections 1, 7: the plain fixture has no embeddings), a hint
+ * longer than an hour, cache fields leaking into tools/call results or onto the
+ * 2025-11-25 wire, and capabilities.tools.listChanged left to the SDK's `true`.
+ *
  * Run:  node scripts/tests/test-modern-wire.mjs
  * Requires: npm run build (runs on the fixture DB, so semantic search is off; the
  * embedding path over HTTP is covered in test-tools.mjs)
  */
+import Database from "better-sqlite3";
 import { assert, assertEq, section, atest, report } from "./_assert.mjs";
 import { bootHttpServer, bootStdioServer } from "./_server.mjs";
 import { fixtureEnv } from "./fixture-client.mjs";
@@ -59,8 +68,12 @@ function parseBody(text) {
   }
 }
 
-async function post(headers, body) {
-  const res = await fetch(MCP_URL, {
+function post(headers, body) {
+  return postTo(MCP_URL, headers, body);
+}
+
+async function postTo(url, headers, body) {
+  const res = await fetch(url, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -90,6 +103,17 @@ const modernCall = (name, args) =>
       params: { name, arguments: args, _meta: envelope() },
     }
   );
+
+const modernDiscover = (send = post) =>
+  send(
+    { "mcp-protocol-version": MODERN, "mcp-method": "server/discover" },
+    { jsonrpc: "2.0", id: 1, method: "server/discover", params: { supportedVersions: [MODERN], _meta: envelope() } }
+  );
+
+/** The SDK's never-cache default: what a result carries when no hint is set. */
+const uncached = (r) => r != null && r.ttlMs === 0 && r.cacheScope === "private";
+const noCacheFields = (r) => r != null && !("ttlMs" in r) && !("cacheScope" in r);
+const toolOrder = (r) => (r.body?.result?.tools ?? []).map((t) => t.name).join(",");
 
 const initialize = (version, headers = {}) =>
   post(headers, {
@@ -138,6 +162,16 @@ try {
     list.body.result.tools.every((t) => t.inputSchema && t.outputSchema),
     "every tool still emits both inputSchema and outputSchema"
   );
+  assert(uncached(list.body?.result), "degraded boot (no embeddings): tools/list carries the never-cache default");
+
+  const lists = await Promise.all(Array.from({ length: 5 }, () => modernList()));
+  assert(lists.every((r) => toolOrder(r) === toolOrder(list)), "tools/list order is the same on every request");
+
+  const discover = await modernDiscover();
+  assertEq(discover.status, 200, "server/discover returns HTTP 200");
+  assert(uncached(discover.body?.result), "degraded boot: server/discover carries the never-cache default");
+  assertEq(discover.body?.result?.capabilities?.tools?.listChanged, false,
+    "server/discover advertises tools.listChanged: false (stateless, never sent)");
 
   section("2. Modern wire — tools/call");
 
@@ -155,6 +189,11 @@ try {
       "73D6",
       "structuredContent survives the modern encode seam"
     );
+  });
+
+  await atest("a tools/call result carries no cache fields", async () => {
+    const r = await modernCall("iconclass_lookup_notations", { notation: ["73D6"], lang: "en" });
+    assert(noCacheFields(r.body?.result), "tools/call result has neither ttlMs nor cacheScope");
   });
 
   await atest("browse returns the hierarchy payload", async () => {
@@ -364,6 +403,8 @@ try {
     const r = await initialize(LEGACY);
     assertEq(r.status, 200, "legacy initialize returns HTTP 200");
     assertEq(r.body?.result?.protocolVersion, LEGACY, "legacy initialize negotiates 2025-11-25");
+    assert(noCacheFields(r.body?.result), "legacy initialize result has no cache fields");
+    assertEq(r.body?.result?.capabilities?.tools?.listChanged, false, "legacy initialize advertises tools.listChanged: false");
     assert(
       String(r.contentType).includes("text/event-stream"),
       "legacy wire still answers as SSE (unchanged transport behaviour)"
@@ -455,6 +496,76 @@ try {
   });
 } finally {
   await legacy.stop();
+}
+
+// ── healthy boot: cache hints ───────────────────────────────────
+
+section("9. Cache hints on a healthy boot (HTTP)");
+
+// The fixture leaves the embeddings out; an empty table plus the model metadata is
+// enough for the server to register semantic search. tools/list never reads the
+// vectors, and MCP_SKIP_STARTUP_WARM keeps the model from loading.
+const healthyEnv = fixtureEnv("modern-healthy");
+{
+  const db = new Database(healthyEnv.ICONCLASS_DB_PATH);
+  db.exec("CREATE TABLE iconclass_embeddings (notation TEXT PRIMARY KEY, embedding BLOB NOT NULL)");
+  const meta = db.prepare("INSERT INTO version_info (key, value) VALUES (?, ?)");
+  meta.run("embedding_dimensions", "768");
+  meta.run("embedding_query_model", "onnx-community/embeddinggemma-2-ONNX");
+  meta.run("embedding_query_model_revision", "daa72c51243991dfcaf9f9137d2c573d8f7790c0");
+  db.close();
+}
+const healthy = await bootHttpServer({
+  port: String(Number(PORT) + 1),
+  env: { ...healthyEnv, MCP_SKIP_STARTUP_WARM: "1" },
+  echoStderr: false,
+});
+const postHealthy = (headers, body) => postTo(healthy.url, headers, body);
+const ONE_HOUR = { ttlMs: 3_600_000, cacheScope: "public" };
+try {
+  await atest("the boot is healthy (semantic mode offered)", async () => {
+    const r = await postHealthy(
+      { "mcp-protocol-version": MODERN, "mcp-method": "tools/list" },
+      { jsonrpc: "2.0", id: 1, method: "tools/list", params: { _meta: envelope() } }
+    );
+    const search = r.body?.result?.tools?.find((t) => t.name === "iconclass_search");
+    if (assert(search != null, "iconclass_search is listed")) {
+      assert(!search.description.includes("[currently unavailable"), "search does not mark semantic mode unavailable");
+    }
+    assertEq(r.body?.result?.ttlMs, ONE_HOUR.ttlMs, "tools/list ttlMs is one hour");
+    assertEq(r.body?.result?.cacheScope, ONE_HOUR.cacheScope, "tools/list cacheScope is public");
+  });
+
+  await atest("server/discover carries the one-hour public hint", async () => {
+    const r = await modernDiscover(postHealthy);
+    assertEq(r.body?.result?.ttlMs, ONE_HOUR.ttlMs, "server/discover ttlMs is one hour");
+    assertEq(r.body?.result?.cacheScope, ONE_HOUR.cacheScope, "server/discover cacheScope is public");
+    assertEq(r.body?.result?.capabilities?.tools?.listChanged, false, "server/discover advertises tools.listChanged: false");
+  });
+
+  await atest("a tools/call result carries no cache fields", async () => {
+    const r = await postHealthy(
+      { "mcp-protocol-version": MODERN, "mcp-method": "tools/call", "mcp-name": "iconclass_lookup_notations" },
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "iconclass_lookup_notations", arguments: { notation: ["73D6"] }, _meta: envelope() } }
+    );
+    if (assert(!r.body?.result?.isError, "resolve is not an error result")) {
+      assert(noCacheFields(r.body.result), "tools/call result has neither ttlMs nor cacheScope");
+    }
+  });
+
+  await atest("the 2025-11-25 wire carries no cache fields", async () => {
+    const init = await postHealthy({}, {
+      jsonrpc: "2.0", id: 1, method: "initialize",
+      params: { protocolVersion: LEGACY, capabilities: {}, clientInfo: { name: "t", version: "0" } },
+    });
+    assertEq(init.body?.result?.protocolVersion, LEGACY, "legacy initialize negotiates 2025-11-25");
+    assert(noCacheFields(init.body?.result), "legacy initialize result has no cache fields");
+    const ll = await postHealthy({ "mcp-protocol-version": LEGACY }, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+    assertEq(ll.body?.result?.tools?.length, 6, "legacy tools/list returns 6 tools");
+    assert(noCacheFields(ll.body?.result), "legacy tools/list has no cache fields");
+  });
+} finally {
+  await healthy.stop();
 }
 
 report();

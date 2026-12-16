@@ -393,7 +393,9 @@ const INIT_BODY = JSON.stringify({
 const INIT_HEADERS = { ...JSON_POST, "mcp-protocol-version": "2025-11-25" };
 const FOREIGN = "http://evil.example.com";
 
-const localServer = await bootHttpServer({ port: String(Number(PORT) + 6), env: fixtureEnv("http-origin-local"), echoStderr: false });
+// Blank, so a shell under `railway run` or with these set can't turn the local run into another one.
+const NO_POLICY_ENV = { RAILWAY_PUBLIC_DOMAIN: "", MCP_ALLOWED_ORIGINS: "", MCP_ALLOWED_HOSTS: "", MCP_BIND_HOST: "" };
+const localServer = await bootHttpServer({ port: String(Number(PORT) + 6), env: { ...fixtureEnv("http-origin-local"), ...NO_POLICY_ENV }, echoStderr: false });
 try {
   const url = localServer.url;
   section("Origin and Host checks, local run");
@@ -440,9 +442,15 @@ try {
     assertEq(r.status, 200, "status 200");
   });
 
-  await atest("a refusal is logged at warn", async () => {
-    const line = localServer.stderr().split("\n").find((l) => l.includes("MCP request rejected"));
-    if (assert(line !== undefined, "logged")) assertEq(JSON.parse(line).level, "warn", "at warn");
+  await atest("a refusal is logged at warn with its reason, Host and Origin", async () => {
+    const rows = localServer.stderr().split("\n").filter((l) => l.includes("MCP request rejected")).map((l) => JSON.parse(l));
+    const byOrigin = rows.find((r) => r.reason === "Origin not allowed");
+    if (assert(byOrigin !== undefined, "an Origin refusal is logged with its reason")) {
+      assertEq(byOrigin.level, "warn", "at warn");
+      assertEq(byOrigin.origin, FOREIGN, "naming the Origin");
+      assertEq(byOrigin.error, undefined, "with no error field");
+    }
+    assert(rows.some((r) => r.reason === "Host not allowed" && r.host === "evil.example.com"), "a Host refusal names the Host");
   });
 } finally {
   await localServer.stop();
@@ -450,7 +458,7 @@ try {
 
 const hostedServer = await bootHttpServer({
   port: String(Number(PORT) + 7),
-  env: { ...fixtureEnv("http-origin-hosted"), MCP_ALLOWED_ORIGINS: "*", RAILWAY_PUBLIC_DOMAIN: "iconclass.example.test" },
+  env: { ...fixtureEnv("http-origin-hosted"), ...NO_POLICY_ENV, MCP_ALLOWED_ORIGINS: "*", RAILWAY_PUBLIC_DOMAIN: "iconclass.example.test" },
   echoStderr: false,
 });
 try {
@@ -462,7 +470,7 @@ try {
   });
 
   await atest("a hosted run listens on all interfaces", async () => {
-    assert(/"bindHost":"all interfaces"/.test(hostedServer.stderr()), "the startup line says all interfaces");
+    assert(/"bindHost":"(::|0\.0\.0\.0)"/.test(hostedServer.stderr()), "the startup line names the wildcard address");
   });
 
   await atest("a foreign Origin is served", async () => {

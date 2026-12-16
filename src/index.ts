@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { IconclassDb } from "./api/IconclassDb.js";
 import { EmbeddingModel } from "./api/EmbeddingModel.js";
 import { ensureDb, type DbSpec } from "./utils/db.js";
-import { logInfo, logWarn, logError } from "./utils/log.js";
+import { log, logInfo, logWarn, logError } from "./utils/log.js";
 import { clientFields, ENVELOPE_REVISION } from "./utils/clientFields.js";
 import {
   cachedFor,
@@ -294,7 +294,7 @@ async function runHttp(): Promise<void> {
   const allowedHosts = resolveAllowedHosts(process.env, bindHost);
   if (originAllowlist === "*") logWarn("MCP origin validation disabled (MCP_ALLOWED_ORIGINS=*)");
   if (allowedHosts.length === 0) {
-    logWarn("MCP Host validation disabled: non-loopback bind and no MCP_ALLOWED_HOSTS", { bindHost });
+    log("warn", "MCP Host validation disabled: non-loopback bind and no MCP_ALLOWED_HOSTS", undefined, { bindHost });
   }
   app.use("/mcp", (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const forbidden = !isAllowedHost(req.headers.host, allowedHosts)
@@ -306,7 +306,7 @@ async function runHttp(): Promise<void> {
       next();
       return;
     }
-    logWarn("MCP request rejected", { reason: forbidden, host: req.headers.host, origin: req.headers.origin });
+    log("warn", "MCP request rejected", undefined, { reason: forbidden, host: req.headers.host, origin: req.headers.origin });
     res.status(403).json({ jsonrpc: "2.0", error: { code: -32000, message: forbidden }, id: null });
   });
   // inflate: false rejects Content-Encoding'd bodies (415): MCP clients never
@@ -462,6 +462,10 @@ async function runHttp(): Promise<void> {
 
   // ── Start ──────────────────────────────────────────────────────
 
+  const listenAddress = () => {
+    const a = httpServer?.address();
+    return typeof a === "object" && a ? a.address : bindHost;
+  };
   const onListening = () => {
     // scripts/tests/_server.mjs waits on the raw substring "listening on
     // http://" in stderr — keep it intact and on one line.
@@ -470,7 +474,7 @@ async function runHttp(): Promise<void> {
       health: "GET /health",
       memory: "GET /debug/memory",
       stats: "GET /debug/stats",
-      bindHost: bindHost ?? "all interfaces",
+      bindHost: listenAddress(),
     });
   };
   httpServer = bindHost === undefined ? app.listen(port, onListening) : app.listen(port, bindHost, onListening);

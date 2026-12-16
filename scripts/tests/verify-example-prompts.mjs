@@ -296,21 +296,29 @@ heading(7, "From Notation to Artwork");
 
 const p7 = await client.callTool({
   name: "search",
-  arguments: { query: "crucifixion", maxResults: 5 },
+  arguments: { query: "deposition from the cross" },
 });
 const s7 = sc(p7);
-assert(s7.totalResults > 50, `FTS 'crucifixion' returns ${s7.totalResults} results`);
-assert(s7.results.some(r => r.notation === "73D6"), "73D6 in top 5");
-const crucifixionCount = await rijksCount("73D6");
-assert(crucifixionCount > 300, `73D6 has ${crucifixionCount} Rijksmuseum artworks`);
+assert(s7.totalResults === 0, `FTS 'deposition from the cross' returns no results (${s7.totalResults})`);
 
-// Browse 73D for related notations
-const p7b = await client.callTool({
-  name: "browse",
-  arguments: { notation: "73D" },
+const p7s = await client.callTool({
+  name: "search",
+  arguments: { semanticQuery: "deposition from the cross, taking Christ down from the cross", maxResults: 5 },
 });
-const s7b = sc(p7b);
-assert(s7b.subtree.length === 9, "73D has 9 children (73D1-73D9)");
+const s7s = sc(p7s);
+assert(s7s.results.some(r => r.notation === "73D71"), "73D71 (descent from the cross) in semantic top 5");
+
+const deposition = ["73D71", "73D711", "73D712", "73D713", "73D714"];
+const p7a = await client.callTool({
+  name: "find_artworks",
+  arguments: { notation: deposition },
+});
+const s7a = sc(p7a);
+assert(s7a.notations.length === 5, "find_artworks returns a row for each of the 5 notations");
+const depositionCounts = Object.fromEntries(s7a.notations.map(n =>
+  [n.notation, n.collections.find(c => c.collectionId === "rijksmuseum")?.count ?? 0]));
+assert(deposition.every(n => depositionCounts[n] > 0), `all 5 have Rijksmuseum artworks (${JSON.stringify(depositionCounts)})`);
+assert(depositionCounts["73D71"] > 100, `73D71 has ${depositionCounts["73D71"]} Rijksmuseum artworks`);
 
 // ═══════════════════════════════════════════════════════════════
 // Prompt 8: Last Supper or Wedding at Cana?

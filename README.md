@@ -8,7 +8,7 @@ The server provides access to over 1.3 million open-access [Iconclass notations]
 
 It includes data from the [Rijksmuseum](https://www.rijksmuseum.nl/en/collection) showing how many artworks are tagged with a particular notation and is able (if [rijksmuseum-mcp+](https://github.com/kintopp/rijksmuseum-mcp-plus) has also been installed) to seamlessly pass you back to that service to e.g. view an artwork with that notation. In addition, it returns a ready-made link to [ArtResearch](https://artresearch.net) to let you view more artworks sharing this notation from the twelve member institutions in the PHAROS consortium. 
 
-This tool was developed as a technology demo by the [Research and Infrastructure Support](https://rise.unibas.ch/en/) (RISE) group at the University of Basel. We are particularly interested in exploring the research opportunities, methodological risks, and technical challenges posed by retrieving and analysing data with LLMs. If you are interested in collaborating with us in this area, please [get in touch](mailto:rise@unibas.ch).
+> This tool was developed by the [Research and Infrastructure Support](https://rise.unibas.ch/en/) (RISE) group at the University of Basel. We are particularly interested in exploring the research opportunities, methodological risks, and technical challenges posed by retrieving and analysing data with LLMs. Other cultural heritage MCP servers we have built include [Rijksmuseum](https://github.com/kintopp/rijksmuseum-mcp-plus), [Books as Data](https://github.com/kintopp/books-as-data), and [Odeuropa](https://github.com/kintopp/odeuropa-eokg-mcp). If you would like to collaborate with us in this area, please [get in touch](mailto:rise@unibas.ch).
 
 ## Research Scenarios
 

@@ -672,6 +672,7 @@ export function registerTools(
         "Given one or more Iconclass notations, find artworks across collections " +
         "tagged with those subjects. Returns per-collection artwork counts " +
         "and link-out URLs where available. " +
+        "Each count is that collection's own dated snapshot (countsAsOf), never a total across Iconclass or across collections. " +
         "An empty collections array means no loaded collection has artworks for that notation — " +
         "the top-level 'collections' field lists all loaded collections. " +
         "Notations are not validated against the local database: unknown codes are echoed back " +
@@ -702,14 +703,17 @@ export function registerTools(
       // unknown codes in notFound), an empty collections array here means "no loaded
       // collection has artworks", not "invalid notation".
 
+      const countsAsOf = new Map(result.collections.map(c => [c.collectionId, c.countsAsOf]));
       const lines = result.notations.map(entry => {
         const artResearch = `\n  ArtResearch (all collections + descendants): ${entry.artResearchUrl}`;
         if (entry.collections.length === 0) {
           return `${entry.notation} "${entry.text}" — no loaded collection has artworks${artResearch}`;
         }
         const cols = entry.collections.map(a => {
+          const asOf = countsAsOf.get(a.collectionId);
+          const datePart = asOf ? ` (as of ${asOf})` : "";
           const urlPart = a.url ? ` → ${a.url}` : "";
-          return `  ${a.label}: ${a.count.toLocaleString()} artworks${urlPart}`;
+          return `  ${a.label}: ${a.count.toLocaleString()} artworks${datePart}${urlPart}`;
         });
         return `${entry.notation} "${entry.text}"\n${cols.join("\n")}${artResearch}`;
       });

@@ -50,8 +50,10 @@
  *  - browse childOffset doesn't shift the children, stops grandchildren from
  *    expanding, or is silent past the end (the "More children" hint needs a
  *    branch wider than 25: test-tools.mjs §4).
- *  - iconclass_count_artworks mis-sorts collections, mis-encodes the link-out URL, or drops
- *    unknown notations.
+ *  - iconclass_count_artworks mis-sorts collections, mis-encodes the link-out URL, drops
+ *    unknown notations, or leaves a count undated or dated from another collection
+ *    (the text is all some hosts read). A null countsAsOf (no date part) isn't
+ *    seeded: both fixture collections are dated.
  *  - totalNotations counts rows for notations missing from the main DB.
  *  - model-facing text lines change shape (path joins, collection suffix).
  */
@@ -564,8 +566,8 @@ if (ok(r8, "iconclass_count_artworks batch")) {
   assertEq(c.collections[0]?.url, "https://collection.example.org/search?iconclass=12A27(Deut.%2021%3A22-23)", "the notation is URL-encoded into the template");
   assertEq(txt(r8).split("\n\n")[0], [
     '73D6 "the crucifixion of Christ: Christ\'s death on the cross; Golgotha (Matthew 27:45-58; Mark 15:33-45; Luke 23:44-52; John 19:25-38)"',
-    "  Test Museum: 500 artworks → https://collection.example.org/search?iconclass=73D6",
-    "  Rijksmuseum, Amsterdam: 379 artworks",
+    "  Test Museum: 500 artworks (as of 2026-01-01) → https://collection.example.org/search?iconclass=73D6",
+    "  Rijksmuseum, Amsterdam: 379 artworks (as of 2026-06-13)",
     "  ArtResearch (all collections + descendants): https://artresearch.net/resource/?uri=http%3A%2F%2Ficonclass.org%2F73D6",
   ].join("\n"), "text block for a notation with artworks");
   assertEq(txt(r8).split("\n\n")[1].split("\n")[0], 'NONEXISTENT_ZZZZZ "NONEXISTENT_ZZZZZ" — no loaded collection has artworks', "text line for a notation without artworks");

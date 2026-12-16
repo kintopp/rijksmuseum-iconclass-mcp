@@ -186,7 +186,10 @@ if (ok(r2kv, "predatory")) {
   assertEq(sc(r2kv).totalResults, 31, "31 rows: 25F23 and its 30 variants");
   assertEq(sc(r2kv).totalBaseNotations, 1, "one base notation");
   assertEq(lines(r2kv)[0], '25 of 31 matches (1 base notation) for "predatory"', "header: singular for one base notation");
+  assertEq(lines(r2kv).at(-1), "More results: pass offset 25.", "a partial page names the next offset");
 }
+const r2kvLast = await call("search", { query: "predatory", offset: 25 });
+if (ok(r2kvLast, "predatory, last page")) assert(!txt(r2kvLast).includes("More results"), "the last page has no next-offset hint");
 
 // "sleeping" matches 25F23(+46) (8 tokens, testmuseum) on its key, not via its base
 // 25F23, and 71F1544 (13 tokens, rijksmuseum): same coverage tier, BM25 decides.
@@ -221,7 +224,8 @@ if (ok(r2t, "collectionId testmuseum")) eqList(notations(sc(r2t).results), ["73D
 const r2w = await call("search", { query: "crucifixion", onlyWithArtworks: true });
 if (ok(r2w, "onlyWithArtworks")) eqList(notations(sc(r2w).results).sort(), ["31E2356", "73D5", "73D6", "73D67"], "onlyWithArtworks drops the no-collection tier");
 const r2u = await call("search", { query: "crucifixion", collectionId: "nomuseum" });
-if (ok(r2u, "unknown collectionId")) assertEq(sc(r2u).totalResults, 0, "unknown collectionId matches nothing");
+assert(r2u.isError === true, "unknown collectionId is an error, not an empty success");
+assertEq(txt(r2u), 'Unknown collectionId "nomuseum". Loaded collections: rijksmuseum, testmuseum.', "unknown collectionId: error lists the loaded IDs");
 
 const r2s = await call("search", { query: "crucifixion", parentNotation: "73D" });
 if (ok(r2s, "parentNotation 73D"))
@@ -493,7 +497,11 @@ const r7p = await call("search_prefix", { notation: "73D8", maxResults: 3, offse
 if (ok(r7p, "prefix paged")) {
   eqList(notations(sc(r7p).results), PREFIX_73D8.slice(3, 6), "offset 3, page of 3");
   assertEq(sc(r7p).totalResults, 7, "totalResults is the full count");
+  assertEq(lines(r7p).at(-1), "More results: pass offset 6.", "prefix: a partial page names the next offset");
 }
+if (ok(r7, "prefix 73D8")) assert(!txt(r7).includes("More results"), "prefix: a complete list has no next-offset hint");
+const r7u = await call("search_prefix", { notation: "73D", collectionId: "nomuseum" });
+assert(r7u.isError === true, "search_prefix: unknown collectionId is an error");
 const r7c = await call("search_prefix", { notation: "73D8", collectionId: "rijksmuseum", maxResults: 2, offset: 2 });
 if (ok(r7c, "prefix + collection paged")) {
   eqList(notations(sc(r7c).results), ["73D82", "73D82(CROSS)"], "collection filter applies before paging");

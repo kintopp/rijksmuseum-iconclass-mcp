@@ -89,6 +89,23 @@ function errorResponse(message: string) {
   return { content: [{ type: "text" as const, text: message }], isError: true as const };
 }
 
+/** An unknown collectionId would filter to nothing and read as "no such notations".
+ *  Returns the error to send, or undefined when the ID is loaded (or absent). */
+function unknownCollectionError(db: IconclassDb, collectionId: string | undefined) {
+  if (collectionId === undefined || db.collections.some(c => c.collectionId === collectionId)) return undefined;
+  const ids = db.collections.map(c => c.collectionId);
+  return errorResponse(
+    ids.length > 0
+      ? `Unknown collectionId "${collectionId}". Loaded collections: ${ids.join(", ")}.`
+      : `Unknown collectionId "${collectionId}": no collection data is loaded, so results cannot be filtered by collection. Omit collectionId.`
+  );
+}
+
+/** "More results" line for a paged list, or "" on the last page. */
+function moreResultsHint(nextOffset: number, total: number): string {
+  return nextOffset < total ? `\nMore results: pass offset ${nextOffset}.` : "";
+}
+
 const EMIT_STRUCTURED = process.env.STRUCTURED_CONTENT !== "false";
 
 function structuredResponse(data: object, textContent?: string): ToolResponse | StructuredToolResponse {
@@ -287,7 +304,7 @@ export function registerTools(
           .optional()
           .describe("Only return notations that have artworks in any loaded collection."),
         collectionId: optStr()
-          .describe("Filter to notations with artworks in this specific collection (e.g. 'rijksmuseum')."),
+          .describe("Filter to notations with artworks in this specific collection (e.g. 'rijksmuseum'). An unknown ID is an error that lists the loaded ones."),
         parentNotation: optTrimmedStr()
           .describe("Restrict results to a subtree — only notations starting with this prefix (e.g. '11F' for Virgin Mary, '73D' for life of Christ)."),
         lang: LangField(),
@@ -310,6 +327,8 @@ export function registerTools(
       if (modes.length > 1) {
         return errorResponse("Provide exactly one of: query or semanticQuery — not both.");
       }
+      const badCollection = unknownCollectionError(db, args.collectionId);
+      if (badCollection) return badCollection;
 
       // Semantic search mode
       if (args.semanticQuery !== undefined) {
@@ -344,7 +363,9 @@ export function registerTools(
           );
         }
 
-        const result = db.semanticSearch(args.semanticQuery, queryVec, needed, {
+        // One neighbour past the page (within the depth cap) tells whether another page exists.
+        const probe = Math.min(needed + 1, TOOL_LIMITS.semanticDepth);
+        const result = db.semanticSearch(args.semanticQuery, queryVec, probe, {
           lang: args.lang,
           onlyWithArtworks: args.onlyWithArtworks,
           collectionId: args.collectionId,
@@ -353,13 +374,21 @@ export function registerTools(
         if (!result) {
           return errorResponse("Semantic search failed — embeddings may be corrupted.");
         }
+        const hasMore = result.results.length > needed;
+        // Counts keep their documented meaning: neighbours ranked up to offset + maxResults.
+        result.totalResults = result.totalBaseNotations = Math.min(result.results.length, needed);
         result.results = result.results.slice(offset, offset + args.maxResults);
 
         const header = `${result.results.length} semantic matches for "${args.semanticQuery}"`;
         const lines = result.results.map((e, i) =>
           formatEntryLine(e, `${i + 1}. [${e.similarity}] `)
         );
-        return structuredResponse(result, [header, ...lines].join("\n"));
+        const next = offset + result.results.length;
+        const room = TOOL_LIMITS.semanticDepth - next;
+        const hint = !hasMore ? ""
+          : room >= args.maxResults ? `\nMore results: pass offset ${next}.`
+          : `\nMore results: pass offset ${next} with maxResults ${room} or less (semantic ranking stops at ${TOOL_LIMITS.semanticDepth}).`;
+        return structuredResponse(result, [header, ...lines].join("\n") + hint);
       }
 
       // FTS search mode
@@ -370,7 +399,8 @@ export function registerTools(
       const lines = result.results.map((e, i) =>
         formatEntryLine(e, `${i + 1}. `)
       );
-      return structuredResponse(result, [header, ...lines].join("\n"));
+      const hint = moreResultsHint((args.offset ?? 0) + result.results.length, result.totalResults);
+      return structuredResponse(result, [header, ...lines].join("\n") + hint);
     })
   );
 
@@ -597,7 +627,7 @@ export function registerTools(
         notation: notationStr().describe("Notation prefix (e.g. '73D8', '25F'). Matches all notations starting with this prefix."),
         lang: LangField(),
         collectionId: optStr()
-          .describe("Filter to notations with artworks in this collection."),
+          .describe("Filter to notations with artworks in this collection. An unknown ID is an error that lists the loaded ones."),
         baseOnly: z.boolean().default(false).optional()
           .describe("Skip key-expanded variants (e.g. 25F23(+46)), listing base and named notations only."),
         maxResults: z
@@ -612,6 +642,8 @@ export function registerTools(
       annotations: READ_ONLY_ANNOTATIONS,
     },
     withLogging("search_prefix", async (args) => {
+      const badCollection = unknownCollectionError(db, args.collectionId);
+      if (badCollection) return badCollection;
       const result = db.searchPrefix(
         args.notation, args.maxResults, args.lang,
         args.offset ?? 0, args.collectionId, args.baseOnly ?? false,
@@ -622,10 +654,11 @@ export function registerTools(
         const colStr = formatCollections(e.collections);
         return `  ${e.notation}${colStr} "${e.text}"`;
       });
+      const more = moreResultsHint((args.offset ?? 0) + result.results.length, result.totalResults);
       const hint = result.totalResults <= 200 ? ""
         : args.baseOnly ? "\n(Large subtree — narrow the prefix)"
         : "\n(Large subtree — pass baseOnly: true to skip key variants, or narrow the prefix)";
-      return structuredResponse(result, [header, ...lines].join("\n") + hint);
+      return structuredResponse(result, [header, ...lines].join("\n") + more + hint);
     })
   );
 

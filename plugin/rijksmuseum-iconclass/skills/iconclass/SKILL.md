@@ -11,7 +11,7 @@ description: >
 license: MIT
 compatibility: Requires the rijksmuseum-iconclass-mcp MCP server and network access.
 metadata:
-  version: "0.8.0"
+  version: "0.9.0"
   last_updated: "2026-12-16"
 ---
 

@@ -24,6 +24,13 @@ import {
   type DbHandle,
 } from "./utils/MemoryStats.js";
 import { registerTools } from "./registration.js";
+import {
+  isAllowedHost,
+  isAllowedOrigin,
+  parseMcpAllowedOrigins,
+  resolveAllowedHosts,
+  resolveBindHost,
+} from "./utils/origin.js";
 import { UsageStats } from "./utils/UsageStats.js";
 
 const SERVER_NAME = "rijksmuseum-iconclass-mcp";
@@ -278,6 +285,30 @@ async function runHttp(): Promise<void> {
     })
   );
   app.use(compression({ threshold: 1024 })); // gzip responses >= 1 KB
+
+  // Origin and Host checks guard /mcp only: Railway's health probe sends its
+  // own Host, and a 403 on /health would fail the deploy. cors() above has
+  // already answered preflights.
+  const originAllowlist = parseMcpAllowedOrigins(process.env.MCP_ALLOWED_ORIGINS);
+  const bindHost = resolveBindHost(process.env);
+  const allowedHosts = resolveAllowedHosts(process.env, bindHost);
+  if (originAllowlist === "*") logWarn("MCP origin validation disabled (MCP_ALLOWED_ORIGINS=*)");
+  if (allowedHosts.length === 0) {
+    logWarn("MCP Host validation disabled: non-loopback bind and no MCP_ALLOWED_HOSTS", { bindHost });
+  }
+  app.use("/mcp", (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const forbidden = !isAllowedHost(req.headers.host, allowedHosts)
+      ? "Host not allowed"
+      : !isAllowedOrigin(req.headers.origin, originAllowlist)
+        ? "Origin not allowed"
+        : undefined;
+    if (!forbidden) {
+      next();
+      return;
+    }
+    logWarn("MCP request rejected", { reason: forbidden, host: req.headers.host, origin: req.headers.origin });
+    res.status(403).json({ jsonrpc: "2.0", error: { code: -32000, message: forbidden }, id: null });
+  });
   // inflate: false rejects Content-Encoding'd bodies (415): MCP clients never
   // compress requests, and it keeps zlib/Brotli decoding off attacker input.
   app.use(express.json({ inflate: false, limit: MAX_REQUEST_BODY_BYTES }));
@@ -431,7 +462,7 @@ async function runHttp(): Promise<void> {
 
   // ── Start ──────────────────────────────────────────────────────
 
-  httpServer = app.listen(port, () => {
+  const onListening = () => {
     // scripts/tests/_server.mjs waits on the raw substring "listening on
     // http://" in stderr — keep it intact and on one line.
     logInfo(`${SERVER_NAME} v${SERVER_VERSION} listening on http://localhost:${port}`, {
@@ -439,8 +470,10 @@ async function runHttp(): Promise<void> {
       health: "GET /health",
       memory: "GET /debug/memory",
       stats: "GET /debug/stats",
+      bindHost: bindHost ?? "all interfaces",
     });
-  });
+  };
+  httpServer = bindHost === undefined ? app.listen(port, onListening) : app.listen(port, bindHost, onListening);
 
   // Warm AFTER listen() so /health + the DB-free MCP `initialize` handshake
   // answer within ~node-boot time on a cold scale-to-zero wake, instead of

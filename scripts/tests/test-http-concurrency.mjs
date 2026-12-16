@@ -22,6 +22,13 @@
  * other; nosniff or HSTS missing, HSTS widened to includeSubDomains (other
  * apps share up.railway.app), or X-Powered-By advertising Express.
  *
+ * Origin and Host checks: a foreign Origin answered on /mcp, or an allowed one
+ * refused; a browser preflight refused, so a web client never gets to send; a
+ * foreign Host answered by a local run (DNS rebinding); the Host check reaching
+ * /health, which Railway probes with its own Host; a local run listening on all
+ * interfaces; MCP_ALLOWED_ORIGINS=* not disabling the Origin check, or doing so
+ * silently; a hosted run refusing its Railway domain.
+ *
  * Glama claim: /.well-known/glama.json answers without GLAMA_CLAIM, or serves
  * anything but the claim document with it, or answers a POST; a malformed token
  * starts the server.
@@ -375,6 +382,102 @@ try {
   }
 } finally {
   await frameServer.stop();
+}
+
+// ── Origin and Host checks ──────────────────────────────────────
+
+const INIT_BODY = JSON.stringify({
+  jsonrpc: "2.0", id: 1, method: "initialize",
+  params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "origin-test", version: "0" } },
+});
+const INIT_HEADERS = { ...JSON_POST, "mcp-protocol-version": "2025-11-25" };
+const FOREIGN = "http://evil.example.com";
+
+const localServer = await bootHttpServer({ port: String(Number(PORT) + 6), env: fixtureEnv("http-origin-local"), echoStderr: false });
+try {
+  const url = localServer.url;
+  section("Origin and Host checks, local run");
+
+  await atest("a local run listens on loopback only", async () => {
+    assert(/"bindHost":"127\.0\.0\.1"/.test(localServer.stderr()), "the startup line names bindHost 127.0.0.1");
+  });
+
+  await atest("a foreign Origin is refused with a JSON-RPC 403", async () => {
+    const r = await raw(url, { headers: { ...INIT_HEADERS, origin: FOREIGN }, body: INIT_BODY });
+    assertEq(r.status, 403, "status 403");
+    assertEq(JSON.parse(r.text).error?.message, "Origin not allowed", "names the Origin");
+  });
+
+  for (const origin of ["https://claude.ai", "https://www.chatgpt.com", "http://localhost:6274", undefined]) {
+    await atest(`Origin ${origin ?? "(none)"} is served`, async () => {
+      const headers = origin ? { ...INIT_HEADERS, origin } : INIT_HEADERS;
+      const r = await raw(url, { headers, body: INIT_BODY });
+      assertEq(r.status, 200, "status 200");
+    });
+  }
+
+  await atest("a browser preflight from a foreign Origin passes", async () => {
+    const r = await raw(url, {
+      method: "OPTIONS",
+      headers: {
+        origin: FOREIGN,
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type, accept, mcp-protocol-version",
+      },
+    });
+    assertEq(r.status, 204, "status 204");
+    assertEq(r.headers["access-control-allow-origin"], "*", "allows the origin");
+  });
+
+  await atest("a foreign Host is refused on /mcp", async () => {
+    const r = await raw(url, { headers: { ...INIT_HEADERS, host: "evil.example.com" }, body: INIT_BODY });
+    assertEq(r.status, 403, "status 403");
+    assertEq(JSON.parse(r.text).error?.message, "Host not allowed", "names the Host");
+  });
+
+  await atest("a foreign Host still gets /health", async () => {
+    const r = await raw(url.replace("/mcp", "/health"), { method: "GET", headers: { host: "evil.example.com" } });
+    assertEq(r.status, 200, "status 200");
+  });
+
+  await atest("a refusal is logged at warn", async () => {
+    const line = localServer.stderr().split("\n").find((l) => l.includes("MCP request rejected"));
+    if (assert(line !== undefined, "logged")) assertEq(JSON.parse(line).level, "warn", "at warn");
+  });
+} finally {
+  await localServer.stop();
+}
+
+const hostedServer = await bootHttpServer({
+  port: String(Number(PORT) + 7),
+  env: { ...fixtureEnv("http-origin-hosted"), MCP_ALLOWED_ORIGINS: "*", RAILWAY_PUBLIC_DOMAIN: "iconclass.example.test" },
+  echoStderr: false,
+});
+try {
+  const url = hostedServer.url;
+  section("Origin and Host checks, hosted run with MCP_ALLOWED_ORIGINS=*");
+
+  await atest("the disabled Origin check is logged at startup", async () => {
+    assert(hostedServer.stderr().includes("MCP origin validation disabled"), "logged");
+  });
+
+  await atest("a hosted run listens on all interfaces", async () => {
+    assert(/"bindHost":"all interfaces"/.test(hostedServer.stderr()), "the startup line says all interfaces");
+  });
+
+  await atest("a foreign Origin is served", async () => {
+    const r = await raw(url, { headers: { ...INIT_HEADERS, origin: FOREIGN }, body: INIT_BODY });
+    assertEq(r.status, 200, "status 200");
+  });
+
+  await atest("the Railway domain is an allowed Host, a foreign one is not", async () => {
+    const ok = await raw(url, { headers: { ...INIT_HEADERS, host: "iconclass.example.test" }, body: INIT_BODY });
+    assertEq(ok.status, 200, "Railway domain: 200");
+    const bad = await raw(url, { headers: { ...INIT_HEADERS, host: "evil.example.com" }, body: INIT_BODY });
+    assertEq(bad.status, 403, "foreign Host: 403");
+  });
+} finally {
+  await hostedServer.stop();
 }
 
 // ── Glama connector claim ───────────────────────────────────────

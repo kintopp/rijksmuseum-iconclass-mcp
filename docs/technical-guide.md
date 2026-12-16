@@ -158,6 +158,9 @@ The server's download logic auto-detects chunked assets (`.part-aa`, `.part-ab`,
 | `EMBEDDING_THREADS` | `2` | onnxruntime intra-op threads for the query encoder (it otherwise sizes to visible cores, not the container's CPU quota) |
 | `HF_HOME` | — | HuggingFace cache directory |
 | `ALLOWED_ORIGINS` | `*` | CORS origins for HTTP mode |
+| `MCP_ALLOWED_ORIGINS` | `claude.ai`, `claude.com`, `chatgpt.com`, `openai.com`, `mistral.ai` and their subdomains | Web origins `POST /mcp` accepts (DNS-rebinding protection). Comma-separated origins, hostnames or `*.host` globs, replacing the defaults; `*` turns the check off (logged at startup; the public deployment runs this way). A missing Origin, non-web schemes and localhost always pass |
+| `MCP_ALLOWED_HOSTS` | — | Comma-separated hostnames `POST /mcp` answers to, besides localhost and `RAILWAY_PUBLIC_DOMAIN`. A local run accepts only localhost by default; with a non-loopback `MCP_BIND_HOST` and nothing set here the Host check is off (logged at startup) |
+| `MCP_BIND_HOST` | `127.0.0.1` locally; all interfaces on Railway | Address the HTTP server listens on. A run counts as hosted when `RAILWAY_PUBLIC_DOMAIN` is set, which `railway run` also does locally |
 | `STRUCTURED_CONTENT` | `true` | Set `false` to disable `outputSchema` |
 | `MCP_SKIP_STARTUP_WARM` | — | `1` skips the startup warm-up and the eager embedding-model load in both transports (the model then loads on the first semantic query, adding a few seconds to it). Set by the CLI and on Railway |
 | `ICMCP_HTTP` | — | CLI only: server URL, as `--http` |

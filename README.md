@@ -42,6 +42,8 @@ The easiest way to start is to install the Rijksmuseum Iconclass plugin. It adds
 https://rijksmuseum-iconclass-mcp-production.up.railway.app/mcp
 ```
 
+The public deployment accepts requests from any web origin: the server is read-only and needs no account. A copy you run yourself checks the Origin and Host headers by default (see the [technical guide](docs/technical-guide.md#environment-variables)).
+
 For example, the free version of [Mistral's Vibe](https://chat.mistral.ai) has excellent support for MCP servers, including components like interactive image viewers. The use of an MCP server will consume your free usage quickly. A connector added this way (i.e. without the use of a plugin) has no skill file; install the skill file separately (see [below](#research-skill)).
 
 ### Rijksmuseum MCP+

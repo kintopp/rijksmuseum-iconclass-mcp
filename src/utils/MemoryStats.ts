@@ -8,7 +8,6 @@ import { PerformanceObserver, constants as perfConstants } from "node:perf_hooks
 
 export interface DbPragmaInfo {
   name: string;
-  filePath: string | null;
   pageCount: number;
   pageSize: number;
   dbSizeBytes: number;
@@ -181,7 +180,6 @@ export function captureMemorySnapshot(handles: DbHandle[]): MemorySnapshot {
     if (!h.db) {
       return {
         name: h.name,
-        filePath: h.filePath,
         pageCount: 0,
         pageSize: 0,
         dbSizeBytes: 0,
@@ -201,7 +199,6 @@ export function captureMemorySnapshot(handles: DbHandle[]): MemorySnapshot {
     const smapsRes = h.filePath ? (smapsByFile.get(h.filePath) ?? null) : null;
     return {
       name: h.name,
-      filePath: h.filePath,
       pageCount,
       pageSize,
       dbSizeBytes: pageCount * pageSize,

@@ -133,7 +133,10 @@ for a in $(gh release view iconclass-db-latest --json assets --jq '.assets[].nam
 done
 
 scripts/split-for-release.sh iconclass-db-latest
+shasum -a 256 data/iconclass.db
 ```
+
+Put the digest into `ICONCLASS_DB_SPEC.sha256` in `src/index.ts` and push that together with the release: until then, a server that has to download the database refuses it.
 
 The server's download logic auto-detects chunked assets (`.part-aa`, `.part-ab`, …), downloads them in sequence, reassembles, and decompresses. Single-file uploads are still supported as a fallback.
 
@@ -152,13 +155,14 @@ The server's download logic auto-detects chunked assets (`.part-aa`, `.part-ab`,
 | `PORT` | — | Set to enable HTTP mode (e.g. `3000`) |
 | `ICONCLASS_DB_PATH` | `data/iconclass.db` | Main database (notations, texts, keywords, embeddings) |
 | `ICONCLASS_DB_URL` | — | URL to download main DB if missing (supports `.gz`) |
+| `ICONCLASS_DB_SHA256` | digest of the published build | SHA-256 of the decompressed main DB. A download that differs is refused; a file already in place is not checked. Set it when `ICONCLASS_DB_URL` points at your own build |
 | `COUNTS_DB_PATH` | `data/iconclass-counts.db` | Sidecar database (artwork counts) |
 | `COUNTS_DB_URL` | — | URL to download sidecar DB if missing (supports `.gz`) |
 | `EMBEDDING_MODEL_DTYPE` | `q8` | Query encoder ONNX precision: `q8` ≈ +480 MB RSS / ~120 ms per query on Railway, `fp32` ≈ +1 GB / ~28 ms |
 | `EMBEDDING_THREADS` | `2` | onnxruntime intra-op threads for the query encoder (it otherwise sizes to visible cores, not the container's CPU quota) |
 | `HF_HOME` | — | HuggingFace cache directory |
 | `ALLOWED_ORIGINS` | `*` | CORS origins for HTTP mode |
-| `MCP_ALLOWED_ORIGINS` | `claude.ai`, `claude.com`, `chatgpt.com`, `openai.com`, `mistral.ai` and their subdomains | Web origins `POST /mcp` accepts (DNS-rebinding protection). Comma-separated origins, hostnames or `*.host` globs, replacing the defaults; `*` turns the check off (logged at startup; the public deployment runs this way). A missing Origin, non-web schemes and localhost always pass |
+| `MCP_ALLOWED_ORIGINS` | `claude.ai`, `claude.com`, `chatgpt.com`, `openai.com`, `mistral.ai` and their subdomains | Web origins `POST /mcp` accepts (DNS-rebinding protection). Comma-separated origins, hostnames or `*.host` globs, replacing the defaults; `*` turns the check off (logged at startup; the public deployment runs this way). A missing Origin, non-web schemes and localhost always pass; `Origin: null` passes only when the server listens beyond localhost, or with `*` |
 | `MCP_ALLOWED_HOSTS` | — | Comma-separated hostnames `POST /mcp` answers to, besides localhost and `RAILWAY_PUBLIC_DOMAIN`. A local run accepts only localhost by default; with a non-loopback `MCP_BIND_HOST` and nothing set here the Host check is off (logged at startup) |
 | `MCP_BIND_HOST` | `127.0.0.1` locally; all interfaces on Railway | Address the HTTP server listens on. A run counts as hosted when `RAILWAY_PUBLIC_DOMAIN` is set, which `railway run` also does locally |
 | `STRUCTURED_CONTENT` | `true` | Set `false` to disable `outputSchema` |
@@ -179,7 +183,7 @@ In HTTP mode (`PORT` set or `--http`):
 | `GET` | `/debug/stats` | Per-tool call/error/latency counters since `since`, backed by `USAGE_STATS_PATH` (flushed hourly + on shutdown) |
 | `GET` | `/.well-known/glama.json` | Glama connector claim; 404 unless `GLAMA_CLAIM` is set |
 
-`/debug/memory` and `/debug/stats` are unauthenticated by convention — operational signals only (no inputs, no PII), matching `/health`.
+`/debug/memory` and `/debug/stats` are unauthenticated by convention — operational signals only (no inputs, no file paths, no PII), matching `/health`.
 
 A JSON-RPC batch may hold 8 messages. Keyword searches run in two worker threads, so a broad one doesn't hold up other requests; when 16 more are waiting, or one has waited 15 s, the tool answers that the server is busy.
 

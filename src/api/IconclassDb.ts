@@ -216,7 +216,8 @@ export class IconclassDb {
             label: r.label,
             countsAsOf: r.counts_as_of,
             totalNotations: r.total_notations,
-            searchUrlTemplate: r.search_url_template,
+            // Becomes a link shown to users, and the sidecar is fetched anew at every start.
+            searchUrlTemplate: r.search_url_template?.startsWith("https://") ? r.search_url_template : null,
           }));
           this._collectionsMap = new Map(this._collections.map(c => [c.collectionId, c]));
 

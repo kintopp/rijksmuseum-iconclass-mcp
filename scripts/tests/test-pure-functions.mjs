@@ -125,7 +125,9 @@ for (const o of ["https://claude.ai.evil.com", "https://evilclaude.ai", "http://
   assert(!isAllowedOrigin(o, defaults), `default list refuses ${o}`);
 }
 assert(isAllowedOrigin(undefined, defaults), "a missing Origin passes");
-assert(isAllowedOrigin("null", defaults), "the literal null passes");
+assert(isAllowedOrigin("null", defaults, true), "the literal null passes on a hosted server");
+assert(!isAllowedOrigin("null", defaults, false), "the literal null is refused on a loopback bind");
+assert(isAllowedOrigin("null", "*", false), "unless the check is off");
 assert(isAllowedOrigin("app://desktop", defaults), "a non-web scheme passes");
 assert(!isAllowedOrigin("http://", defaults), "an unparseable http Origin is refused");
 const custom = parseMcpAllowedOrigins("https://foo.example, *.bar.example");

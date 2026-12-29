@@ -1,9 +1,10 @@
 // Origin and Host validation for POST /mcp, and the HTTP bind address
 // (DNS-rebinding mitigation; the spec requires servers to validate Origin).
 //
-// Origin rules: a missing Origin, the literal "null", non-http(s) schemes and
-// loopback hosts are allowed; any other http(s) Origin must match the
-// allowlist; an Origin that does not parse is denied.
+// Origin rules: a missing Origin, non-http(s) schemes and loopback hosts are
+// allowed, and so is the literal "null" except on a loopback bind, where any web
+// page could send it from a sandboxed iframe to reach the local server; any other
+// http(s) Origin must match the allowlist; an Origin that does not parse is denied.
 
 export type OriginAllowlist = RegExp[] | "*";
 
@@ -34,8 +35,9 @@ export function parseMcpAllowedOrigins(raw: string | undefined): OriginAllowlist
   return raw.split(",").map((s) => s.trim()).filter(Boolean).map(entryToHostPattern);
 }
 
-export function isAllowedOrigin(origin: string | undefined, allowlist: OriginAllowlist): boolean {
-  if (origin === undefined || origin === "null") return true;
+export function isAllowedOrigin(origin: string | undefined, allowlist: OriginAllowlist, allowNull: boolean): boolean {
+  if (origin === undefined) return true;
+  if (origin === "null") return allowNull || allowlist === "*";
   let u: URL;
   try { u = new URL(origin); } catch { return false; }
   if (u.protocol !== "http:" && u.protocol !== "https:") return true;
@@ -65,6 +67,10 @@ export function resolveBindHost(env: NodeJS.ProcessEnv): string | undefined {
   return env.RAILWAY_PUBLIC_DOMAIN?.trim() ? undefined : "127.0.0.1";
 }
 
+export function isLoopbackBind(bindHost: string | undefined): boolean {
+  return bindHost !== undefined && LOOPBACK_BINDS.has(bindHost);
+}
+
 /**
  * Hosts POST /mcp answers to. Configured hosts (MCP_ALLOWED_HOSTS, the Railway
  * domain) plus loopback; with none configured, loopback only when the bind is
@@ -77,5 +83,5 @@ export function resolveAllowedHosts(env: NodeJS.ProcessEnv, bindHost: string | u
     env.RAILWAY_PUBLIC_DOMAIN?.trim(),
   ].filter((h): h is string => !!h);
   if (configured.length) return [...configured, ...LOOPBACK_HOSTS];
-  return bindHost !== undefined && LOOPBACK_BINDS.has(bindHost) ? [...LOOPBACK_HOSTS] : [];
+  return isLoopbackBind(bindHost) ? [...LOOPBACK_HOSTS] : [];
 }

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
+import { createHash } from "node:crypto";
 import { logInfo, logWarn, logError } from "./log.js";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -79,6 +80,9 @@ export interface DbSpec {
    *  The existing local file is preserved if the download or post-download validation fails.
    *  With a valid local file this is one single-file fetch: chunked assets are not probed. */
   refreshOnStartup?: boolean;
+  /** SHA-256 of the database file itself, decompressed. A download that differs is refused;
+   *  a local file is not checked. */
+  sha256?: string;
   downloadTimeoutMs?: number;
   refreshTimeoutMs?: number;
 }
@@ -188,6 +192,13 @@ export async function ensureDb(spec: DbSpec): Promise<void> {
         await pipeline(fs.createReadStream(gzTmpPath), createGunzip(), fs.createWriteStream(tmpPath));
         fs.unlinkSync(gzTmpPath);
       }
+    }
+
+    if (spec.sha256) {
+      const hash = createHash("sha256");
+      await pipeline(fs.createReadStream(tmpPath), hash);
+      const actual = hash.digest("hex");
+      if (actual !== spec.sha256) throw new Error(`SHA-256 mismatch: expected ${spec.sha256}, got ${actual}`);
     }
 
     // Validate the downloaded file before swapping it in. Protects against corrupt

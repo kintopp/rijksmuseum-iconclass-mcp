@@ -28,6 +28,7 @@ import { registerTools } from "./registration.js";
 import {
   isAllowedHost,
   isAllowedOrigin,
+  isLoopbackBind,
   parseMcpAllowedOrigins,
   resolveAllowedHosts,
   resolveBindHost,
@@ -84,6 +85,8 @@ const ICONCLASS_DB_SPEC: DbSpec = {
   urlEnvVar: "ICONCLASS_DB_URL",
   defaultFile: "iconclass.db",
   validationQuery: "SELECT 1 FROM version_info WHERE key = 'schema_version' AND CAST(value AS INTEGER) >= 5",
+  // Digest of the iconclass-db-latest release; a new release needs a new value.
+  sha256: process.env.ICONCLASS_DB_SHA256?.trim() || "642bb6b9a0c261066e024a0761d652f37a8832d27baeebae8f5c1f814e278e0c",
 };
 
 const COUNTS_DB_SPEC: DbSpec = {
@@ -315,6 +318,7 @@ async function runHttp(): Promise<void> {
   const originAllowlist = parseMcpAllowedOrigins(process.env.MCP_ALLOWED_ORIGINS);
   const bindHost = resolveBindHost(process.env);
   const allowedHosts = resolveAllowedHosts(process.env, bindHost);
+  const allowNullOrigin = !isLoopbackBind(bindHost);
   if (originAllowlist === "*") logWarn("MCP origin validation disabled (MCP_ALLOWED_ORIGINS=*)");
   if (allowedHosts.length === 0) {
     log("warn", "MCP Host validation disabled: non-loopback bind and no MCP_ALLOWED_HOSTS", undefined, { bindHost });
@@ -322,7 +326,7 @@ async function runHttp(): Promise<void> {
   app.use("/mcp", (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const forbidden = !isAllowedHost(req.headers.host, allowedHosts)
       ? "Host not allowed"
-      : !isAllowedOrigin(req.headers.origin, originAllowlist)
+      : !isAllowedOrigin(req.headers.origin, originAllowlist, allowNullOrigin)
         ? "Origin not allowed"
         : undefined;
     if (!forbidden) {

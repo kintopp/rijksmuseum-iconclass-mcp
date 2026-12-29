@@ -27,7 +27,7 @@
  * refused; a browser preflight refused, so a web client never gets to send; a
  * foreign Host answered by a local run (DNS rebinding); the Host check reaching
  * /health, which Railway probes with its own Host; a local run listening on all
- * interfaces; MCP_ALLOWED_ORIGINS=* not disabling the Origin check, or doing so
+ * interfaces; Origin null, which a sandboxed iframe sends, answered by a local run; MCP_ALLOWED_ORIGINS=* not disabling the Origin check, or doing so
  * silently; a hosted run refusing its Railway domain.
  *
  * Glama claim: /.well-known/glama.json answers without GLAMA_CLAIM, or serves
@@ -119,6 +119,9 @@ try {
     assert(gc.usedBytes > 0, `heapAfterMajorGc.usedBytes > 0 (got ${gc.usedBytes})`);
     assert(!Number.isNaN(Date.parse(gc.at)), `heapAfterMajorGc.at is a timestamp (got ${gc.at})`);
   }
+
+  assertEq(m.databases?.length, 2, "/debug/memory lists both databases");
+  assert(!JSON.stringify(m).includes(".db"), "/debug/memory names no file path");
 
   // Reading smaps blocks the event loop, so a burst of requests must not repeat it.
   const again = await (await fetch(memServer.url.replace(/\/mcp$/, "/debug/memory"))).json();
@@ -421,6 +424,11 @@ try {
     const r = await raw(url, { headers: { ...INIT_HEADERS, origin: FOREIGN }, body: INIT_BODY });
     assertEq(r.status, 403, "status 403");
     assertEq(JSON.parse(r.text).error?.message, "Origin not allowed", "names the Origin");
+  });
+
+  await atest("Origin null, which any web page can send, is refused", async () => {
+    const r = await raw(url, { headers: { ...INIT_HEADERS, origin: "null" }, body: INIT_BODY });
+    assertEq(r.status, 403, "status 403");
   });
 
   for (const origin of ["https://claude.ai", "https://www.chatgpt.com", "http://localhost:6274", undefined]) {

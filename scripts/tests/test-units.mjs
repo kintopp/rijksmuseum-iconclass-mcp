@@ -25,9 +25,13 @@
  * valid local copy can serve; a stalled first part read as "no chunks", so the
  * single-file fallback spends a second full timeout.
  *
+ * ensureDb sha256: a replaced download swapped in, or the digest taken of the .gz.
+ *
  * KeywordSearchPool failure modes: a search blocking the event loop; an answer reaching
  * another caller; an endless queue or wait; an aborted search still run; a worker that
  * dies taking the queue with it.
+ *
+ * Collection link template: one that isn't https:// becomes a link shown to users.
  *
  * cachedFor failure modes: every /debug/memory call re-reading smaps; a snapshot
  * that never refreshes.
@@ -51,8 +55,9 @@ import { UsageStats } from "../../dist/utils/UsageStats.js";
 import { ensureDb } from "../../dist/utils/db.js";
 import { cachedFor } from "../../dist/utils/MemoryStats.js";
 import { VectorIndex } from "../../dist/api/VectorIndex.js";
-import { embeddingsCountConsistent } from "../../dist/api/IconclassDb.js";
+import { embeddingsCountConsistent, IconclassDb } from "../../dist/api/IconclassDb.js";
 import { KeywordSearchPool, SearchBusyError } from "../../dist/api/KeywordSearchPool.js";
+import { fixtureEnv } from "./fixture-client.mjs";
 import { EmbeddingModel } from "../../dist/api/EmbeddingModel.js";
 import { env as hfEnv } from "@huggingface/transformers";
 import { spawn } from "node:child_process";
@@ -329,6 +334,25 @@ parentPort.on("message", ([query, ms = 0]) => {
   });
 
   // ════════════════════════════════════════════════════════════════
+  section("collection link template");
+
+  await atest("only an https:// template becomes a link", async () => {
+    const env = fixtureEnv("units-template");
+    Object.assign(process.env, { ICONCLASS_DB_PATH: env.ICONCLASS_DB_PATH, COUNTS_DB_PATH: env.COUNTS_DB_PATH });
+    const urls = () => new IconclassDb().findArtworks(["25F23"]).notations[0].collections.map((c) => c.url);
+    const set = (template) => {
+      const db = new Database(env.COUNTS_DB_PATH);
+      db.prepare("UPDATE collection_info SET search_url_template = ?").run(template);
+      db.close();
+    };
+    set("https://museum.example/?q={notation}");
+    const good = urls();
+    assert(good.length > 0 && good.every((u) => u === "https://museum.example/?q=25F23"), `https is kept (got ${good})`);
+    set("javascript:alert('{notation}')");
+    assert(urls().length > 0 && urls().every((u) => u === null), "javascript: is dropped");
+  });
+
+  // ════════════════════════════════════════════════════════════════
   section("ensureDb");
 
   const validBuf = makeValidDbBuffer(tmpRoot, "fixture-src.db");
@@ -347,6 +371,22 @@ parentPort.on("message", ([query, ms = 0]) => {
     const dbPath = setupEnsureDb("c2");
     await callEnsureDb("t2");
     assert(!fs.existsSync(dbPath), "case 2: no file created");
+  });
+
+  await atest("sha256: a download that differs is refused and keeps nothing; the right one is accepted", async () => {
+    const gz = zlib.gzipSync(validBuf);
+    const server = await startRouteServer({ "/db.gz": gz });
+    try {
+      const sha256 = crypto.createHash("sha256").update(validBuf).digest("hex");
+      const bad = setupEnsureDb("sha-bad", serverUrl(server, "/db.gz"));
+      await callEnsureDb("sha-bad", { sha256: "0".repeat(64) });
+      assertEq(fs.readdirSync(path.dirname(bad)).join(), "", "a database with another digest is not kept");
+      const good = setupEnsureDb("sha-good", serverUrl(server, "/db.gz"));
+      await callEnsureDb("sha-good", { sha256 });
+      assert(fs.existsSync(good) && dbValidates(good), "the digest is that of the decompressed file");
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
   });
 
   await atest("no local file + URL (uncompressed) → downloaded + valid", async () => {

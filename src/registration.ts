@@ -76,11 +76,11 @@ function createLogger(stats?: UsageStats) {
  *  Using factory functions so each field gets a unique Zod instance — avoids $ref. */
 const stripNull = (v: unknown) =>
   (v === null || v === undefined || v === "null" || v === "") ? undefined : v;
-const optStr = () => z.preprocess(stripNull, z.string().optional());
+const optStr = (max: number = TOOL_LIMITS.idChars) => z.preprocess(stripNull, z.string().max(max).optional());
 /** As optStr, trimmed first: a padded prefix would otherwise match nothing. */
-const optTrimmedStr = () => z.preprocess(v => stripNull(typeof v === "string" ? v.trim() : v), z.string().optional());
+const optTrimmedStr = () => z.preprocess(v => stripNull(typeof v === "string" ? v.trim() : v), z.string().max(TOOL_LIMITS.idChars).optional());
 /** Trimmed: notations match byte-for-byte, so a padded code would read as absent. */
-const notationStr = () => z.string().trim().min(1);
+const notationStr = () => z.string().trim().min(1).max(TOOL_LIMITS.idChars);
 
 type ToolResponse = { content: [{ type: "text"; text: string }] };
 type StructuredToolResponse = ToolResponse & { structuredContent: Record<string, unknown> };
@@ -228,6 +228,11 @@ const TOOL_LIMITS = {
   // each extra neighbour widens the coarse KNN pool on the event loop.
   semanticDepth:  500,
   semanticQueryChars: 1000,
+  // Keyword search blocks the event loop. The longest label has 494 characters, and
+  // pasting one whole must work.
+  queryChars: 500,
+  // Notations, prefixes and collection IDs; the longest notation has 51.
+  idChars: 200,
 } as const;
 
 // ─── Language codes ─────────────────────────────────────────────────
@@ -287,11 +292,12 @@ export function registerTools(
         "In semantic mode both count the neighbours ranked (offset + maxResults, fewer if filters leave fewer), not a corpus total.\n\n" +
         "For enumerating all notations under a prefix, use iconclass_list_subtree instead.",
       inputSchema: z.object({
-        query: optStr()
+        query: optStr(TOOL_LIMITS.queryChars)
           .describe(
             "Text search across Iconclass labels and keywords. " +
             "Exact word matching — inflected forms may work ('crucified' finds 'crucifixion') " +
-            "but spelling variants do not ('odour' won't match 'odor'). Try semanticQuery for fuzzy matching."
+            "but spelling variants do not ('odour' won't match 'odor'). Try semanticQuery for fuzzy matching. " +
+            `Max ${TOOL_LIMITS.queryChars} characters.`
           ),
         semanticQuery: z.preprocess(stripNull, z.string().max(TOOL_LIMITS.semanticQueryChars).optional())
           .describe(

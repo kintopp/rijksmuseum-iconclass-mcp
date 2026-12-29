@@ -295,6 +295,24 @@ const r3long = await call("iconclass_search", { semanticQuery: "x".repeat(1001) 
 assert(r3long.isError === true && txt(r3long).includes("semanticQuery") && txt(r3long).includes("1000"),
   `semanticQuery over 1000 characters is rejected by the schema (got: ${txt(r3long).slice(0, 120)})`);
 
+const r3cap = await call("iconclass_search", { query: "of ".repeat(167) });
+assert(r3cap.isError === true && txt(r3cap).includes("query") && txt(r3cap).includes("500"),
+  `query over 500 characters is rejected by the schema (got: ${txt(r3cap).slice(0, 120)})`);
+ok(await call("iconclass_search", { query: "trumpet ".repeat(62).trim() }), "query of 495 characters, as long as the longest label");
+for (const [tool, args] of [
+  ["iconclass_search", { query: "trumpet", parentNotation: "1".repeat(201) }],
+  ["iconclass_search", { query: "trumpet", collectionId: "x".repeat(201) }],
+  ["iconclass_browse_hierarchy", { notation: "1".repeat(201) }],
+  ["iconclass_list_subtree", { notation: "1".repeat(201) }],
+  ["iconclass_list_key_variants", { notation: "1".repeat(201) }],
+  ["iconclass_lookup_notations", { notation: ["25F23", "1".repeat(201)] }],
+  ["iconclass_count_artworks", { notation: "1".repeat(201) }],
+]) {
+  const r = await call(tool, args);
+  assert(r.isError === true && txt(r).includes("200"),
+    `${tool}: an identifier over 200 characters is rejected by the schema (got: ${txt(r).slice(0, 120)})`);
+}
+
 // ══════════════════════════════════════════════════════════════════
 section("4. browse");
 

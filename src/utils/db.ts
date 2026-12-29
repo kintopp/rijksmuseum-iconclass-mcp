@@ -19,12 +19,18 @@ export function escapeFts5(value: string): string | null {
   return `"${cleaned}"`;
 }
 
+/** What the FTS5 tokenizer sees of a word: no case, accents or punctuation. */
+const tokenKey = (word: string) =>
+  word.normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+
 /** Escape a multi-word value as individual AND-ed FTS5 terms.
- *  Returns null if fewer than 2 words remain after stripping. */
+ *  Returns null if fewer than 2 words remain after stripping.
+ *  Repeats are dropped: they match nothing more, but FTS5 ranks every row once per term. */
 export function escapeFts5Terms(value: string): string | null {
   const words = value.replace(CONTROL_CHARS, " ").replace(/[.*^():{}[\]\\"/]/g, " ").trim().split(/\s+/).filter(Boolean);
   if (words.length < 2) return null;
-  return words.map(w => `"${w}"`).join(" AND ");
+  const distinct = new Map(words.map(w => [tokenKey(w), w]));
+  return [...distinct.values()].map(w => `"${w}"`).join(" AND ");
 }
 
 /** Build the ArtResearch.net resource URL for a notation. The notation is a

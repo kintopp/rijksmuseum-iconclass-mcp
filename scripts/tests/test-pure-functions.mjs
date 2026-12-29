@@ -91,6 +91,15 @@ assertEq(hits(escapeFts5Terms("trumpet angel")), "angel blowing a trumpet", "wor
 assertEq(hits(escapeFts5Terms("prey beasts")), "beasts of prey sleeping|prey of beasts", "terms ignore word order");
 assertEq(hits(escapeFts5Terms("angel crucifixion")), "", "every word must match (AND, not OR)");
 assertEq(hits(escapeFts5Terms("angel\u0000trumpet")), "angel blowing a trumpet", "a NUL separates terms");
+assertEq(hits(escapeFts5Terms("angel Angel ANGEL, ángel trumpet angel")), "angel blowing a trumpet", "repeats don't change the matches");
+{
+  // FTS5 ranks each row once per term, so a repeated word must not become a term each time.
+  const terms = (q) => escapeFts5Terms(q).split(" AND ").length;
+  assertEq(terms("of ".repeat(166)), 1, "a word repeated 166 times is one term");
+  assertEq(terms("of Of OF óf of, (of) of; ‘of’"), 1, "variants FTS5 reads as the same word are one term");
+  assertEq(terms("angel trumpet angel"), 2, "distinct words are all kept");
+  assertEq(terms("聖母 天使 聖母"), 2, "words in other scripts are told apart");
+}
 assertEq(escapeFts5Terms("crucifixion"), null, "single word → null (phrase search already covered it)");
 assertEq(escapeFts5Terms(""), null, "empty string → null");
 assertEq(escapeFts5Terms("***"), null, "only operators → null");

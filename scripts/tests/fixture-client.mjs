@@ -44,5 +44,6 @@ export async function connectFixtureClient(name) {
   });
   const client = new Client({ name: `test-${name}`, version: "0.0.0" });
   await client.connect(transport);
+  await client.listTools(); // the client checks structuredContent against outputSchema only after this
   return client;
 }

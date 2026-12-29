@@ -181,6 +181,8 @@ In HTTP mode (`PORT` set or `--http`):
 
 `/debug/memory` and `/debug/stats` are unauthenticated by convention — operational signals only (no inputs, no PII), matching `/health`.
 
+A JSON-RPC batch may hold 8 messages. Keyword searches run in two worker threads, so a broad one doesn't hold up other requests; when 16 more are waiting, or one has waited 15 s, the tool answers that the server is busy.
+
 ## Notes
 
 ### Search ranking
@@ -196,6 +198,7 @@ Maxima are sized to the hosts' per-result ceilings, not the model's context wind
 | Tool / field | Default | Max |
 |--------------|---------|-----|
 | `iconclass_search` results | 25 | 50 |
+| `iconclass_search` `query` characters | — | 500 |
 | `iconclass_list_subtree` results | 25 | 50 |
 | `iconclass_lookup_notations` notations per call | — | 25 |
 | `iconclass_count_artworks` notations per call | — | 25 |

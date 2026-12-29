@@ -12,6 +12,7 @@ import type { ReadableStream } from "node:stream/web";
 import { fileURLToPath } from "node:url";
 
 import { IconclassDb } from "./api/IconclassDb.js";
+import { KeywordSearchPool } from "./api/KeywordSearchPool.js";
 import { EmbeddingModel } from "./api/EmbeddingModel.js";
 import { ensureDb, type DbSpec } from "./utils/db.js";
 import { log, logInfo, logWarn, logError } from "./utils/log.js";
@@ -98,6 +99,8 @@ const COUNTS_DB_SPEC: DbSpec = {
 
 let iconclassDb: IconclassDb | null = null;
 let embeddingModel: EmbeddingModel | null = null;
+// Workers start on the first keyword search, so after initDatabase() has fetched the DBs.
+const keywordSearch = new KeywordSearchPool();
 // Per-tool usage telemetry (#326). Module-scope singleton: createServer() runs
 // per-request in HTTP mode, so this must NOT be created inside it.
 let usageStats: UsageStats | undefined;
@@ -205,7 +208,7 @@ function createServer(): McpServer {
   );
 
   if (iconclassDb?.available) {
-    registerTools(server, iconclassDb, embeddingModel, usageStats);
+    registerTools(server, iconclassDb, embeddingModel, keywordSearch, usageStats);
   }
 
   return server;
@@ -242,7 +245,7 @@ let httpServer: import("node:http").Server | undefined;
 
 const MAX_REQUEST_BODY_BYTES = 100 * 1024;
 // Messages per JSON-RPC batch, which only the 2025-03-26 protocol has. The SDK allows 100, and
-// searches run one after another on the event loop.
+// semantic searches run one after another on the event loop.
 const MAX_BATCH_MESSAGES = 8;
 const MEMORY_SNAPSHOT_TTL_MS = 5_000;
 const REJECTED_BODY: Record<number, { code: number; message: string }> = {

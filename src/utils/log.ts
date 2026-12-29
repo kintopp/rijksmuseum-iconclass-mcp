@@ -16,6 +16,8 @@
 //   * scripts/tests/_server.mjs — "listening on http://"
 //   * scripts/test-wake-timing.mjs — "Background warmup complete"
 
+import { isMainThread } from "node:worker_threads";
+
 type LogLevel = "info" | "warn" | "error";
 
 type LogFields = Record<string, unknown>;
@@ -35,6 +37,8 @@ export function log(level: LogLevel, message: string, cause?: unknown, fields?: 
 }
 
 export function logInfo(message: string, fields?: LogFields): void {
+  // A search worker opens the DBs again; its startup lines would read as a server start.
+  if (!isMainThread) return;
   log("info", message, undefined, fields);
 }
 

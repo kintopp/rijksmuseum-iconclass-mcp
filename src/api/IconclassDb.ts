@@ -789,17 +789,16 @@ export class IconclassDb {
   private runFtsQueries(ftsExpr: string, parentNotation?: string): Map<string, FtsHit> {
     const map = new Map<string, FtsHit>();
     const likePattern = parentNotation ? escapeLikePrefix(parentNotation) : null;
-    const textRows = likePattern
-      ? this.stmtTextFtsScoped.all(ftsExpr, likePattern)
-      : this.stmtTextFts.all(ftsExpr);
-    const keywordRows = likePattern
-      ? this.stmtKwFtsScoped.all(ftsExpr, likePattern)
-      : this.stmtKwFts.all(ftsExpr);
+    const args = likePattern ? [ftsExpr, likePattern] : [ftsExpr];
+    const statements = likePattern
+      ? [this.stmtTextFtsScoped, this.stmtKwFtsScoped]
+      : [this.stmtTextFts, this.stmtKwFts];
 
-    // FTS5 rank is negative BM25 (lower = more relevant).
-    for (const rows of [textRows, keywordRows] as { notation: string; rank: number; base_notation: string | null }[][]) {
+    // FTS5 rank is negative BM25 (lower = more relevant). iterate(), not all(): a broad
+    // word matches 800K rows, and running out of heap inside SQLite ends the process.
+    for (const statement of statements) {
       const best = new Map<string, FtsHit>();
-      for (const r of rows) {
+      for (const r of statement.iterate(...args) as IterableIterator<{ notation: string; rank: number; base_notation: string | null }>) {
         const prev = best.get(r.notation);
         if (prev === undefined || r.rank < prev.rank) best.set(r.notation, { rank: r.rank, base: r.base_notation });
       }

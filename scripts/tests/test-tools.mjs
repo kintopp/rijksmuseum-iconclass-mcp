@@ -871,6 +871,20 @@ try {
   const r18 = await httpClient.callTool({ name: "iconclass_search", arguments: { semanticQuery: "ships on a stormy sea", maxResults: 3 } });
   if (assert(!r18.isError, `semantic search over HTTP: no error (got: ${txt(r18).slice(0, 80)})`))
     assertEq(sc(r18).results.length, 3, "semantic search over HTTP fills the page");
+  // "de" matches 800K rows and takes seconds; it must not hold up anything else.
+  const health = http.url.replace(/\/mcp$/, "/health");
+  let broadDone = false;
+  const broad = httpClient.callTool({ name: "iconclass_search", arguments: { query: "de", maxResults: 1 } }).finally(() => { broadDone = true; });
+  let slowest = 0, polls = 0;
+  while (!broadDone) {
+    const t0 = performance.now();
+    await (await fetch(health)).text();
+    slowest = Math.max(slowest, performance.now() - t0);
+    polls++;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert(!(await broad).isError, "a broad keyword search is answered");
+  assert(polls > 5 && slowest < 1000, `/health keeps answering during it (${polls} polls, slowest ${Math.round(slowest)} ms)`);
   await httpClient.close();
 } finally {
   await http.stop();

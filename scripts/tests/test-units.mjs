@@ -25,6 +25,10 @@
  * valid local copy can serve; a stalled first part read as "no chunks", so the
  * single-file fallback spends a second full timeout.
  *
+ * KeywordSearchPool failure modes: a search blocking the event loop; an answer reaching
+ * another caller; an endless queue or wait; an aborted search still run; a worker that
+ * dies taking the queue with it.
+ *
  * cachedFor failure modes: every /debug/memory call re-reading smaps; a snapshot
  * that never refreshes.
  *
@@ -40,6 +44,7 @@ import path from "node:path";
 import http from "node:http";
 import zlib from "node:zlib";
 import crypto from "node:crypto";
+import { pathToFileURL } from "node:url";
 import Database from "better-sqlite3";
 
 import { UsageStats } from "../../dist/utils/UsageStats.js";
@@ -47,6 +52,7 @@ import { ensureDb } from "../../dist/utils/db.js";
 import { cachedFor } from "../../dist/utils/MemoryStats.js";
 import { VectorIndex } from "../../dist/api/VectorIndex.js";
 import { embeddingsCountConsistent } from "../../dist/api/IconclassDb.js";
+import { KeywordSearchPool, SearchBusyError } from "../../dist/api/KeywordSearchPool.js";
 import { EmbeddingModel } from "../../dist/api/EmbeddingModel.js";
 import { env as hfEnv } from "@huggingface/transformers";
 import { spawn } from "node:child_process";
@@ -269,6 +275,58 @@ try {
     assertEq(d.calls, 2, "daily: calls counted in today's bucket");
     assertEq(d.errors, 1, "daily: errors counted in today's bucket");
   }
+
+  // ════════════════════════════════════════════════════════════════
+  section("KeywordSearchPool");
+
+  // The stub sleeps args[1] ms and answers args[0]; "throw" and "die" fail as named.
+  const stub = path.join(tmpRoot, "stub-worker.mjs");
+  fs.writeFileSync(stub, `import { parentPort } from "node:worker_threads";
+parentPort.on("message", ([query, ms = 0]) => {
+  if (query === "die") process.exit(1);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  parentPort.postMessage(query === "throw" ? { error: "bad query" } : { result: query });
+});`);
+  const newPool = (size, queue, wait) => new KeywordSearchPool(size, queue, wait, pathToFileURL(stub));
+  const outcome = (p) => p.then((r) => r, (e) => (e instanceof SearchBusyError ? "busy" : e.message));
+
+  await atest("answers reach their own callers, and the event loop stays free", async () => {
+    const pool = newPool(2, 16, 5_000);
+    const t0 = performance.now();
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 10);
+    const got = await Promise.all(["a", "b", "c", "d"].map((q) => outcome(pool.search([q, 200]))));
+    clearInterval(timer);
+    assertEq(got.join(), "a,b,c,d", "each caller gets its own answer");
+    assert(performance.now() - t0 >= 400, "no more than two run at once");
+    assert(ticks >= 10, `timers fire while searches run (got ${ticks})`);
+  });
+
+  await atest("a full queue and a long wait are refused as busy", async () => {
+    const pool = newPool(1, 1, 150);
+    const got = [["a", 500], ["b", 0], ["c", 0]].map((args) => outcome(pool.search(args)));
+    assertEq(await got[2], "busy", "one running and one waiting leave no room for a third");
+    assertEq(await got[1], "busy", "a search that waits past the limit gives up");
+    assertEq(await got[0], "a", "the running one still finishes");
+    assertEq(await outcome(pool.search(["d", 0])), "d", "and the pool goes on");
+  });
+
+  await atest("an aborted search leaves the queue without being run", async () => {
+    const pool = newPool(1, 1, 5_000);
+    const running = outcome(pool.search(["a", 200]));
+    const gone = new AbortController();
+    const waiting = outcome(pool.search(["b", 0], gone.signal));
+    gone.abort();
+    assertEq(await waiting, "Search cancelled", "the caller is told");
+    assertEq(await outcome(pool.search(["c", 0])), "c", "its place in the queue is free again");
+    await running;
+  });
+
+  await atest("a failing search or a dying worker fails one caller only", async () => {
+    const pool = newPool(1, 16, 5_000);
+    const got = await Promise.all(["throw", "a", "die", "b"].map((q) => outcome(pool.search([q, 0]))));
+    assertEq(got.join("|"), "bad query|a|The search failed unexpectedly.|b", "the others are answered, by a new worker if need be");
+  });
 
   // ════════════════════════════════════════════════════════════════
   section("ensureDb");

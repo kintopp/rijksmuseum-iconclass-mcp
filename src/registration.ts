@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { IconclassDb } from "./api/IconclassDb.js";
+import { KeywordSearchPool, SearchBusyError } from "./api/KeywordSearchPool.js";
 import { EmbeddingModel } from "./api/EmbeddingModel.js";
 import { UsageStats } from "./utils/UsageStats.js";
 import { log } from "./utils/log.js";
@@ -261,6 +262,7 @@ export function registerTools(
   server: McpServer,
   db: IconclassDb,
   embeddingModel: EmbeddingModel | null,
+  keywordSearch: KeywordSearchPool,
   stats?: UsageStats,
 ): void {
   const withLogging = createLogger(stats);
@@ -325,7 +327,7 @@ export function registerTools(
       ...withOutputSchema(SearchOutput),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    withLogging("iconclass_search", async (args) => {
+    withLogging("iconclass_search", async (args, ctx) => {
       const modes = [args.query, args.semanticQuery].filter(v => v !== undefined);
       if (modes.length === 0) {
         return errorResponse("Provide exactly one of: query or semanticQuery.");
@@ -398,7 +400,16 @@ export function registerTools(
       }
 
       // FTS search mode
-      const result = db.search(args.query!, args.maxResults, args.lang, args.offset ?? 0, args.collectionId, args.onlyWithArtworks, args.parentNotation);
+      let result;
+      try {
+        result = await keywordSearch.search(
+          [args.query!, args.maxResults, args.lang, args.offset ?? 0, args.collectionId, args.onlyWithArtworks, args.parentNotation],
+          ctx.mcpReq.signal,
+        );
+      } catch (err) {
+        if (!(err instanceof SearchBusyError)) throw err;
+        return errorResponse("The server is busy with other keyword searches. Try again in a few seconds.");
+      }
 
       const bases = result.totalBaseNotations;
       const header = `${result.results.length} of ${result.totalResults} matches (${bases} base notation${bases === 1 ? "" : "s"}) for "${args.query}"`;

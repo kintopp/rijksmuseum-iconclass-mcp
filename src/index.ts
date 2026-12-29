@@ -241,6 +241,9 @@ async function runStdio(): Promise<void> {
 let httpServer: import("node:http").Server | undefined;
 
 const MAX_REQUEST_BODY_BYTES = 100 * 1024;
+// Messages per JSON-RPC batch, which only the 2025-03-26 protocol has. The SDK allows 100, and
+// searches run one after another on the event loop.
+const MAX_BATCH_MESSAGES = 8;
 const MEMORY_SNAPSHOT_TTL_MS = 5_000;
 const REJECTED_BODY: Record<number, { code: number; message: string }> = {
   400: { code: -32700, message: "Parse error: the request body is not valid JSON" },
@@ -338,6 +341,16 @@ async function runHttp(): Promise<void> {
   // under concurrent POSTs. The expensive state — IconclassDb and
   // EmbeddingModel — is initialized once in initDatabase() and shared
   // read-only via the closure captured by registerTools().
+
+  app.use("/mcp", (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!Array.isArray(req.body) || req.body.length <= MAX_BATCH_MESSAGES) {
+      next();
+      return;
+    }
+    log("warn", "MCP batch rejected", undefined, { messages: req.body.length });
+    const message = `Batch must not exceed ${MAX_BATCH_MESSAGES} messages; send the rest in further requests.`;
+    res.status(400).json({ jsonrpc: "2.0", error: { code: -32600, message }, id: null });
+  });
 
   // 30s safety net — respond 504 before Railway's proxy kills the connection silently
   app.use("/mcp", (_req: express.Request, res: express.Response, next: express.NextFunction) => {

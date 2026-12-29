@@ -11,6 +11,7 @@
  * buffered, so a listen stream's first frame never arrives; a body-less 202 that
  * won't decode; a non-JSON body read before it is refused, so a slow upload holds
  * the request; compressed request bodies accepted again (they must stay off zlib);
+ * a batch over the limit run, or refused without naming the limit;
  * a body express.json rejects answered in HTML, or its stack written to bare
  * stderr, which Railway tags level=error; a client hanging up mid-body logged at
  * error; a request the SDK refuses logged nowhere, or at error.
@@ -317,6 +318,18 @@ try {
     assertEq(err.error?.code, -32700, "the code is -32700 (parse error)");
     assertEq(err.error?.message, "Parse error: the request body is not valid JSON", "the message names the parse failure");
     assertEq(err.id, null, "the id is null, since the body couldn't be read");
+  });
+
+  await atest("a batch is limited to 8 messages", async () => {
+    const batch = (n) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ jsonrpc: "2.0", id: i + 1, method: "tools/list", params: {} })));
+    const headers = { ...legacyJson, "mcp-protocol-version": "2025-03-26" };
+    const fits = await raw(url, { headers, body: batch(8) });
+    assertEq(fits.status, 200, "a batch of 8 is answered");
+    const over = await raw(url, { headers, body: batch(9) });
+    assertEq(over.status, 400, "a batch of 9 returns 400");
+    const err = JSON.parse(over.text);
+    assertEq(err.error?.code, -32600, "the code is -32600 (invalid request)");
+    assertEq(err.error?.message, "Batch must not exceed 8 messages; send the rest in further requests.", "the message names the limit");
   });
 
   await atest("rejected bodies log structured warnings, nothing bare", async () => {

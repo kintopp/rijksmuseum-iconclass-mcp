@@ -27,7 +27,8 @@
  * refused; a browser preflight refused, so a web client never gets to send; a
  * foreign Host answered by a local run (DNS rebinding); the Host check reaching
  * /health, which Railway probes with its own Host; a local run listening on all
- * interfaces; Origin null, which a sandboxed iframe sends, answered by a local run; MCP_ALLOWED_ORIGINS=* not disabling the Origin check, or doing so
+ * interfaces; Origin null, which a sandboxed iframe sends, answered by a local run; a
+ * request whose body never arrives kept open; MCP_ALLOWED_ORIGINS=* not disabling the Origin check, or doing so
  * silently; a hosted run refusing its Railway domain.
  *
  * Glama claim: /.well-known/glama.json answers without GLAMA_CLAIM, or serves
@@ -39,6 +40,7 @@
  */
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import zlib from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -429,6 +431,19 @@ try {
   await atest("Origin null, which any web page can send, is refused", async () => {
     const r = await raw(url, { headers: { ...INIT_HEADERS, origin: "null" }, body: INIT_BODY });
     assertEq(r.status, 403, "status 403");
+  });
+
+  await atest("a body that never arrives is cut with a 408", async () => {
+    const answer = await new Promise((resolve, reject) => {
+      const socket = net.connect(Number(new URL(url).port), "127.0.0.1", () => socket.write(
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{"));
+      let text = "";
+      socket.on("data", (d) => { text += d; });
+      socket.on("close", () => resolve(text));
+      socket.on("error", reject);
+      setTimeout(() => { socket.destroy(); reject(new Error("still open after 20 s")); }, 20_000).unref();
+    });
+    assert(answer.startsWith("HTTP/1.1 408 "), `status 408 (got: ${answer.slice(0, 40)})`);
   });
 
   for (const origin of ["https://claude.ai", "https://www.chatgpt.com", "http://localhost:6274", undefined]) {

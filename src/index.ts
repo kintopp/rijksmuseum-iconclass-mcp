@@ -6,6 +6,7 @@ import cors from "cors";
 import compression from "compression";
 import { execSync } from "node:child_process";
 import fs from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import path from "node:path";
 import { Readable, pipeline } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
@@ -250,6 +251,8 @@ const MAX_REQUEST_BODY_BYTES = 100 * 1024;
 // Messages per JSON-RPC batch, which only the 2025-03-26 protocol has. The SDK allows 100, and
 // semantic searches run one after another on the event loop.
 const MAX_BATCH_MESSAGES = 8;
+/** For a request to arrive, body included; a running call is not limited by it. */
+const REQUEST_TIMEOUT_MS = 10_000;
 const MEMORY_SNAPSHOT_TTL_MS = 5_000;
 const REJECTED_BODY: Record<number, { code: number; message: string }> = {
   400: { code: -32700, message: "Parse error: the request body is not valid JSON" },
@@ -514,7 +517,10 @@ async function runHttp(): Promise<void> {
       bindHost: listenAddress(),
     });
   };
-  httpServer = bindHost === undefined ? app.listen(port, onListening) : app.listen(port, bindHost, onListening);
+  // Node answers 408 to a request that hasn't arrived whole in time; its default is 5 minutes.
+  httpServer = createHttpServer({ requestTimeout: REQUEST_TIMEOUT_MS, connectionsCheckingInterval: 5_000 }, app);
+  if (bindHost === undefined) httpServer.listen(port, onListening);
+  else httpServer.listen(port, bindHost, onListening);
 
   // Warm AFTER listen() so /health + the DB-free MCP `initialize` handshake
   // answer within ~node-boot time on a cold scale-to-zero wake, instead of

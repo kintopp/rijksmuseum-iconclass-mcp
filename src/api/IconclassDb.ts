@@ -7,6 +7,9 @@ import { VectorIndex } from "./VectorIndex.js";
 // First-pass width for semantic KNN: an MRL prefix, so its cosine already ranks well.
 const COARSE_DIMS = 256;
 
+// Matching label and keyword rows ("de" has 1.4M) from which a search counts as broad.
+const BROAD_SEARCH_ROWS = 300_000;
+
 /** Escape SQL LIKE wildcards (%, _) and the escape char so notation chars
  *  like '.', ':', '-', '(', ')' and spaces pass through as literals.
  *  Paired with `LIKE ? ESCAPE '\'` in prepared statements. */
@@ -57,9 +60,12 @@ export interface IconclassSearchResult {
 }
 
 interface FtsHit {
+  notation: string;
   rank: number;
-  /** base_notation of a key-expanded row; null for a base notation. */
-  base: string | null;
+  /** Null for a base row. */
+  base_notation: string | null;
+  /** Collections with artworks for the notation. */
+  coverage: number;
 }
 
 export interface SubtreeEntry extends IconclassEntry {
@@ -144,6 +150,7 @@ export class IconclassDb {
   private _collections: CollectionInfo[] = [];
   private _collectionsMap: Map<string, CollectionInfo> = new Map();
   private _countsDbVersion: CountsDbVersion | null = null;
+  private stmtFtsCount!: Statement;
   private stmtTextFts!: Statement;
   private stmtKwFts!: Statement;
   private stmtTextFtsScoped!: Statement;
@@ -160,10 +167,8 @@ export class IconclassDb {
   private stmtKeyVariantsPage!: Statement;
   private stmtKeyVariantsCount!: Statement;
   private stmtGetCollectionCounts: Statement | null = null;
-  private stmtPresenceJoin: Statement | null = null;
-  private stmtBatchInsert: Statement | null = null;
-  private stmtDeleteBatch: Statement | null = null;
-  private batchInsertAll: ((ns: string[]) => void) | null = null;
+  /** Collections per notation with artworks; loaded on first use (about 23K rows). */
+  private presence: Map<string, Set<string>> | null = null;
   private vectors: VectorIndex | null = null;
   private lowerNotations: string[] = [];
   // Row indices into `vectors` per collection id ("" = any collection), built with it.
@@ -233,19 +238,6 @@ export class IconclassDb {
             };
           } catch { /* version_info may not exist in older DBs */ }
 
-          // Pre-create temp table and cache statements used by fetchPresenceForSort
-          this.db!.exec("CREATE TEMP TABLE IF NOT EXISTS _batch_notations (notation TEXT PRIMARY KEY)");
-          this.stmtPresenceJoin = this.db!.prepare(`
-            SELECT cc.notation, cc.collection_id
-            FROM counts.collection_counts cc
-            INNER JOIN _batch_notations bn ON cc.notation = bn.notation
-          `);
-          this.stmtBatchInsert = this.db!.prepare("INSERT OR IGNORE INTO _batch_notations VALUES (?)");
-          this.stmtDeleteBatch = this.db!.prepare("DELETE FROM _batch_notations");
-          this.batchInsertAll = this.db!.transaction((ns: string[]) => {
-            for (const n of ns) this.stmtBatchInsert!.run(n);
-          });
-
           // Prefix + collection filter: filter, sort, and paginate entirely in
           // SQL so a broad prefix never materializes ~200K notations in JS.
           this.stmtPrefixCollCount = this.db!.prepare(`
@@ -270,10 +262,6 @@ export class IconclassDb {
           // Schema mismatch or missing tables — fully discard the sidecar so tools
           // don't expose stale/inconsistent collection data.
           this.stmtGetCollectionCounts = null;
-          this.stmtPresenceJoin = null;
-          this.stmtBatchInsert = null;
-          this.stmtDeleteBatch = null;
-          this.batchInsertAll = null;
           this.stmtPrefixCollCount = null;
           this.stmtPrefixCollPage = null;
           this._collections = [];
@@ -322,6 +310,9 @@ export class IconclassDb {
                WHERE ${ftsTable} MATCH ?${scoped ? `\n                 AND ${alias}.notation LIKE ? ESCAPE '\\'` : ""}
                GROUP BY ${alias}.notation) g
          JOIN notations n ON n.notation = g.notation`;
+      this.stmtFtsCount = this.db.prepare(
+        `SELECT (SELECT COUNT(*) FROM texts_fts WHERE texts_fts MATCH ?)
+              + (SELECT COUNT(*) FROM keywords_fts WHERE keywords_fts MATCH ?) AS n`);
       this.stmtTextFts = this.db.prepare(ftsSql("texts_fts", "texts", "t", false));
       this.stmtTextFtsScoped = this.db.prepare(ftsSql("texts_fts", "texts", "t", true));
       this.stmtKwFts = this.db.prepare(ftsSql("keywords_fts", "keywords", "k", false));
@@ -366,8 +357,6 @@ export class IconclassDb {
     } catch (err) {
       logError("Failed to open Iconclass DB", err);
       this.stmtGetCollectionCounts = null;
-      this.stmtPresenceJoin = null;
-      this.stmtBatchInsert = null;
       this.stmtPrefixCollCount = null;
       this.stmtPrefixCollPage = null;
       this._collections = [];
@@ -485,6 +474,17 @@ export class IconclassDb {
 
   // ─── Search (FTS) ─────────────────────────────────────────────────
 
+  /** Whether a query matches so many rows that search() takes seconds. Counting them doesn't. */
+  isBroadSearch(query: string): boolean {
+    if (!this.db) return false;
+    for (const expr of [escapeFts5(query), escapeFts5Terms(query)]) {
+      if (!expr) continue;
+      const { n } = this.stmtFtsCount.get(expr, expr) as { n: number };
+      if (n > 0) return n > BROAD_SEARCH_ROWS;
+    }
+    return false;
+  }
+
   search(query: string, maxResults: number = 25, lang: string = "en", offset: number = 0, collectionId?: string, onlyWithArtworks: boolean = false, parentNotation?: string): IconclassSearchResult {
     const empty: IconclassSearchResult = { query, totalResults: 0, totalBaseNotations: 0, results: [], collections: this._collections };
     if (!this.db) return empty;
@@ -492,44 +492,45 @@ export class IconclassDb {
     const ftsPhrase = escapeFts5(query);
     if (!ftsPhrase) return empty;
 
-    const presenceCache = new Map<string, Set<string>>();
-    let hits = new Map<string, FtsHit>();
-    const match = (ftsExpr: string) => {
-      hits = this.runFtsQueries(ftsExpr, parentNotation);
-      return this.fetchPresenceForSort([...hits.keys()], presenceCache, collectionId, onlyWithArtworks);
-    };
-
     // Auto-fallback: if no phrase match survives the collection filters, retry
     // with individual AND-ed terms.
-    let counted = match(ftsPhrase);
-    if (counted.length === 0) {
+    let hits = this.runFtsQueries(ftsPhrase, parentNotation, collectionId, onlyWithArtworks);
+    if (hits.size === 0) {
       const ftsTerms = escapeFts5Terms(query);
       if (!ftsTerms) return empty;
-      counted = match(ftsTerms);
+      hits = this.runFtsQueries(ftsTerms, parentNotation, collectionId, onlyWithArtworks);
     }
-    if (counted.length === 0) return empty;
+    if (hits.size === 0) return empty;
 
     // Within a coverage tier, a variant whose base is also listed (echo) goes after
     // the bases: it shares its base's label, so on BM25 alone one narrow concept's
     // (+N) rows outrank every other base and fill the page. A variant whose base
     // didn't match ("sleeping" → 25F(+46)) matched on its key, so BM25 places it.
-    const listed = new Set(counted.map(({ notation }) => notation));
+    const echo = (h: FtsHit) => (h.base_notation !== null && hits.has(h.base_notation) ? 1 : 0);
+    const order = (a: FtsHit, b: FtsHit) =>
+      (b.coverage - a.coverage) || (echo(a) - echo(b)) || (a.rank - b.rank) || a.notation.localeCompare(b.notation);
+
+    // Only the page is needed, and a broad word matches 800K rows: keep the best
+    // `end` rows, sorting again each time as many more have come in.
+    const end = offset + maxResults;
+    let top: FtsHit[] = [];
+    let worst: FtsHit | undefined;
     const bases = new Set<string>();
-    const rows = counted.map(({ notation, coverage }) => {
-      const { rank, base } = hits.get(notation)!;
-      bases.add(base ?? notation);
-      return { notation, coverage, rank, echo: base !== null && listed.has(base) ? 1 : 0 };
-    });
-    rows.sort((a, b) =>
-      (b.coverage - a.coverage) || (a.echo - b.echo) || (a.rank - b.rank) || a.notation.localeCompare(b.notation));
+    for (const hit of hits.values()) {
+      bases.add(hit.base_notation ?? hit.notation);
+      if (worst && order(hit, worst) >= 0) continue;
+      top.push(hit);
+      if (top.length < 2 * end) continue;
+      top = top.sort(order).slice(0, end);
+      worst = top[end - 1];
+    }
+    const page = top.sort(order).slice(offset, end);
 
-    const totalResults = rows.length;
+    const totalResults = hits.size;
     const totalBaseNotations = bases.size;
-    const page = rows.slice(offset, offset + maxResults);
-
     const textCache = new Map<string, string | null>();
     const results = page
-      .map(({ notation }) => this.resolveEntry(notation, lang, textCache, presenceCache))
+      .map(({ notation }) => this.resolveEntry(notation, lang, textCache))
       .filter((e): e is IconclassEntry => e !== null);
 
     return { query, totalResults, totalBaseNotations, results, collections: this._collections };
@@ -630,12 +631,11 @@ export class IconclassDb {
     if (!clean) return empty;
 
     const likePattern = escapeLikePrefix(clean);
-    const presenceCache = new Map<string, Set<string>>();
 
     if (collectionId) {
       // Direct JOIN against the counts sidecar — filter, sort, and paginate in
       // SQL. Avoids pulling every prefix-matching notation (up to ~200K for a
-      // broad prefix) into JS and re-inserting them into the temp table.
+      // broad prefix) into JS.
       if (!this.stmtPrefixCollCount || !this.stmtPrefixCollPage) {
         return empty; // counts DB not attached → no collection data to filter on
       }
@@ -645,7 +645,7 @@ export class IconclassDb {
 
       const textCache = new Map<string, string | null>();
       const results = rows
-        .map((r) => this.resolveEntry(r.notation, lang, textCache, presenceCache))
+        .map((r) => this.resolveEntry(r.notation, lang, textCache))
         .filter((e): e is IconclassEntry => e !== null);
 
       return { prefix, totalResults, results, collections: this._collections };
@@ -660,7 +660,7 @@ export class IconclassDb {
 
     const textCache = new Map<string, string | null>();
     const results = rows
-      .map((r) => this.resolveEntry(r.notation, lang, textCache, presenceCache))
+      .map((r) => this.resolveEntry(r.notation, lang, textCache))
       .filter((e): e is IconclassEntry => e !== null);
 
     return { prefix, totalResults, results, collections: this._collections };
@@ -723,14 +723,10 @@ export class IconclassDb {
     }
     const hits = index.search(queryEmbedding, Math.min(k, 4096), candidates);
 
-    // Batch-load collection presence for the hits so resolveEntry needn't query per row.
-    const presenceCache = new Map<string, Set<string>>();
-    this.fetchPresenceForSort(hits.map(h => h.notation), presenceCache);
-
     const textCache = new Map<string, string | null>();
     const results = hits
       .map((hit) => {
-        const entry = this.resolveEntry(hit.notation, lang, textCache, presenceCache);
+        const entry = this.resolveEntry(hit.notation, lang, textCache);
         if (!entry) return null;
         return { ...entry, similarity: Math.round(hit.similarity * 1000) / 1000 };
       })
@@ -782,12 +778,12 @@ export class IconclassDb {
   // ─── Internal ─────────────────────────────────────────────────────
 
   /**
-   * FTS rank per matched notation, plus its base notation (null for a base row).
+   * The notations that match and pass the collection filters, with their FTS rank.
    * The best rank from labels and from keywords are summed: on the better of the
    * two alone, the many notations tying on one short keyword outrank a notation
    * matching in both.
    */
-  private runFtsQueries(ftsExpr: string, parentNotation?: string): Map<string, FtsHit> {
+  private runFtsQueries(ftsExpr: string, parentNotation?: string, collectionId?: string, onlyWithArtworks = false): Map<string, FtsHit> {
     const map = new Map<string, FtsHit>();
     const likePattern = parentNotation ? escapeLikePrefix(parentNotation) : null;
     const args = likePattern ? [ftsExpr, likePattern] : [ftsExpr];
@@ -797,64 +793,42 @@ export class IconclassDb {
 
     // FTS5 rank is negative BM25 (lower = more relevant). iterate(), not all(): a broad
     // word matches 800K rows, and running out of heap inside SQLite ends the process.
+    // Each statement returns a notation once.
     for (const statement of statements) {
-      const best = new Map<string, FtsHit>();
-      for (const r of statement.iterate(...args) as IterableIterator<{ notation: string; rank: number; base_notation: string | null }>) {
-        const prev = best.get(r.notation);
-        if (prev === undefined || r.rank < prev.rank) best.set(r.notation, { rank: r.rank, base: r.base_notation });
-      }
-      for (const [notation, hit] of best) {
-        const other = map.get(notation);
-        map.set(notation, other ? { ...hit, rank: other.rank + hit.rank } : hit);
+      for (const row of statement.iterate(...args) as IterableIterator<Omit<FtsHit, "coverage">>) {
+        const other = map.get(row.notation);
+        if (other) {
+          other.rank += row.rank;
+          continue;
+        }
+        const coverage = this.coverageOf(row.notation, collectionId, onlyWithArtworks);
+        if (coverage !== undefined) map.set(row.notation, { ...row, coverage });
       }
     }
     return map;
   }
 
-  /**
-   * Batch-fetch collection presence for sorting. Uses a temp table + JOIN
-   * instead of N+1 individual queries — ~200x faster for broad FTS result sets.
-   * Populates presenceCache for later reuse by resolveEntry.
-   */
-  private fetchPresenceForSort(
-    notations: string[],
-    presenceCache: Map<string, Set<string>>,
-    collectionId?: string,
-    onlyWithArtworks: boolean = false,
-  ): { notation: string; coverage: number }[] {
-    if (!this.stmtGetCollectionCounts || !this.db) {
-      return (collectionId || onlyWithArtworks) ? [] : notations.map(n => ({ notation: n, coverage: 0 }));
-    }
-
-    // Batch: insert all notations into a temp table, then JOIN against counts
-    this.stmtDeleteBatch!.run();
-    this.batchInsertAll!(notations);
-
-    const presenceRows = this.stmtPresenceJoin!.all() as { notation: string; collection_id: string }[];
-
-    // Build presence map
-    for (const pr of presenceRows) {
-      let cols = presenceCache.get(pr.notation);
-      if (!cols) {
-        cols = new Set();
-        presenceCache.set(pr.notation, cols);
+  /** Loaded once: a broad search asks for hundreds of thousands of notations. */
+  private presenceMap(): Map<string, Set<string>> {
+    if (this.presence) return this.presence;
+    const map = new Map<string, Set<string>>();
+    if (this.stmtGetCollectionCounts) {
+      const rows = this.db!.prepare("SELECT notation, collection_id FROM counts.collection_counts")
+        .all() as { notation: string; collection_id: string }[];
+      for (const { notation, collection_id } of rows) {
+        const cols = map.get(notation);
+        if (cols) cols.add(collection_id);
+        else map.set(notation, new Set([collection_id]));
       }
-      cols.add(pr.collection_id);
     }
+    return this.presence = map;
+  }
 
-    // Build sorted result — coverage = number of collections with artworks
-    const results: { notation: string; coverage: number }[] = [];
-    for (const notation of notations) {
-      const cols = presenceCache.get(notation);
-      if (!cols) {
-        if (!collectionId && !onlyWithArtworks) results.push({ notation, coverage: 0 });
-        continue;
-      }
-      const matches = collectionId ? (cols.has(collectionId) ? 1 : 0) : cols.size;
-      if ((collectionId || onlyWithArtworks) && matches === 0) continue;
-      results.push({ notation, coverage: matches });
-    }
-    return results;
+  /** How many collections have artworks for a notation; undefined when the filters exclude it. */
+  private coverageOf(notation: string, collectionId?: string, onlyWithArtworks = false): number | undefined {
+    const cols = this.presenceMap().get(notation);
+    const coverage = collectionId ? (cols?.has(collectionId) ? 1 : 0) : (cols?.size ?? 0);
+    return (collectionId || onlyWithArtworks) && coverage === 0 ? undefined : coverage;
   }
 
   private resolveKeyVariantsPage(notation: string, lang: string, limit: number, offset: number, textCache: Map<string, string | null>): IconclassEntry[] {
@@ -864,7 +838,7 @@ export class IconclassDb {
       .filter((e): e is IconclassEntry => e !== null);
   }
 
-  private resolveEntry(notation: string, lang: string, textCache: Map<string, string | null>, presenceCache?: Map<string, Set<string>>): IconclassEntry | null {
+  private resolveEntry(notation: string, lang: string, textCache: Map<string, string | null>): IconclassEntry | null {
     if (!this.db) return null;
 
     const row = this.stmtGetNotation.get(notation) as {
@@ -882,17 +856,6 @@ export class IconclassDb {
       text: this.getTextCached(n, lang, textCache) ?? n,
     }));
 
-    let collections: string[];
-    const cached = presenceCache?.get(notation);
-    if (cached) {
-      collections = [...cached];
-    } else if (this.stmtGetCollectionCounts) {
-      const rows = this.stmtGetCollectionCounts.all(notation) as { collection_id: string }[];
-      collections = rows.map(r => r.collection_id);
-    } else {
-      collections = [];
-    }
-
     return {
       notation: row.notation,
       text: this.getTextCached(row.notation, lang, textCache) ?? row.notation,
@@ -903,7 +866,7 @@ export class IconclassDb {
       isKeyExpanded: row.is_key_expanded === 1,
       baseNotation: row.base_notation,
       keyId: row.key_id,
-      collections,
+      collections: [...this.presenceMap().get(notation) ?? []],
     };
   }
 

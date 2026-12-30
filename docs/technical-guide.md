@@ -185,7 +185,7 @@ In HTTP mode (`PORT` set or `--http`):
 
 `/debug/memory` and `/debug/stats` are unauthenticated by convention — operational signals only (no inputs, no file paths, no PII), matching `/health`.
 
-A request must arrive within 10 s (408 otherwise), and a JSON-RPC batch may hold 8 messages. Keyword searches run in two worker threads, so a broad one doesn't hold up other requests; when 16 more are waiting, or one has waited 15 s, the tool answers that the server is busy.
+A request must arrive within 10 s (408 otherwise), and a JSON-RPC batch may hold 8 messages. Keyword searches run in two worker threads, so a broad one doesn't hold up other requests. Searches matching more than 300,000 label and keyword rows ("de", "animal") run one at a time, which leaves the other worker for the rest; when 16 more are waiting, or one has waited 15 s, the tool answers that the server is busy.
 
 ## Notes
 

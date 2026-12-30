@@ -27,7 +27,8 @@
  *
  * ensureDb sha256: a replaced download swapped in, or the digest taken of the .gz.
  *
- * KeywordSearchPool failure modes: a search blocking the event loop; an answer reaching
+ * KeywordSearchPool failure modes: a search blocking the event loop; broad searches taking
+ * every worker, or one handed back that is lost, starts its wait afresh or can't be aborted; an answer reaching
  * another caller; an endless queue or wait; an aborted search still run; a worker that
  * dies taking the queue with it.
  *
@@ -284,10 +285,12 @@ try {
   // ════════════════════════════════════════════════════════════════
   section("KeywordSearchPool");
 
-  // The stub sleeps args[1] ms and answers args[0]; "throw" and "die" fail as named.
+  // The stub sleeps args[1] ms and answers args[0]; "throw" and "die" fail as named, and
+  // a query starting with "broad" is handed back unless it is allowed.
   const stub = path.join(tmpRoot, "stub-worker.mjs");
   fs.writeFileSync(stub, `import { parentPort } from "node:worker_threads";
-parentPort.on("message", ([query, ms = 0]) => {
+parentPort.on("message", ({ args: [query, ms = 0], broadAllowed }) => {
+  if (query.startsWith("broad") && !broadAllowed) return parentPort.postMessage({ broad: true });
   if (query === "die") process.exit(1);
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   parentPort.postMessage(query === "throw" ? { error: "bad query" } : { result: query });
@@ -314,6 +317,33 @@ parentPort.on("message", ([query, ms = 0]) => {
     assertEq(await got[1], "busy", "a search that waits past the limit gives up");
     assertEq(await got[0], "a", "the running one still finishes");
     assertEq(await outcome(pool.search(["d", 0])), "d", "and the pool goes on");
+  });
+
+  await atest("broad searches take turns and leave a worker for the others", async () => {
+    const pool = newPool(2, 16, 5_000);
+    const done = [];
+    const run = (q, ms) => outcome(pool.search([q, ms])).then((r) => done.push(r));
+    const t0 = performance.now();
+    const broad = [run("broad 1", 300), run("broad 2", 300)];
+    await run("a", 0);
+    assert(performance.now() - t0 < 300, "an ordinary search doesn't wait for a broad one");
+    await Promise.all(broad);
+    assertEq(done.sort().join(), "a,broad 1,broad 2", "both broad ones are answered");
+    assert(performance.now() - t0 >= 600, "one after the other");
+  });
+
+  await atest("a broad search handed back still gives up at its first deadline, or when aborted", async () => {
+    const pool = newPool(2, 16, 200);
+    const first = outcome(pool.search(["broad 1", 600]));
+    await new Promise((r) => setTimeout(r, 150)); // until it runs: a new worker takes a moment
+    const t0 = performance.now();
+    assertEq(await outcome(pool.search(["broad 2", 0])), "busy", "it waits for its turn, not forever");
+    assert(performance.now() - t0 < 400, "the wait isn't started afresh");
+    const gone = new AbortController();
+    const waiting = outcome(pool.search(["broad 3", 0], gone.signal));
+    setTimeout(() => gone.abort(), 50);
+    assertEq(await waiting, "Search cancelled", "an aborted one leaves");
+    assertEq(await first, "broad 1", "the running one finishes");
   });
 
   await atest("an aborted search leaves the queue without being run", async () => {
